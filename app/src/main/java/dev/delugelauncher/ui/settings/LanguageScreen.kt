@@ -46,9 +46,9 @@ private data class LanguageOption(val tag: String?, val label: String)
 private val LANGUAGES = listOf(
     LanguageOption(null, "System default"),
     LanguageOption("en", "English"),
-    LanguageOption("zh-CN", "\u7b80\u4f53\u4e2d\u6587"),
-    LanguageOption("zh-TW", "\u7e41\u9ad4\u4e2d\u6587"),
-    LanguageOption("ja", "\u65e5\u672c\u8a9e"),
+    LanguageOption("zh-CN", "Chinese (Simplified)"),
+    LanguageOption("zh-TW", "Chinese (Traditional)"),
+    LanguageOption("ja", "Japanese"),
     LanguageOption("ko", "\ud55c\uad6d\uc5b4"),
     LanguageOption("de", "Deutsch"),
     LanguageOption("es", "Español"),
