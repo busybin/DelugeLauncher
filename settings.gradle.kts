@@ -6,6 +6,7 @@ pluginManagement {
         mavenCentral()
         google()
         mavenCentral()
+        maven("https://jitpack.io")
         gradlePluginPortal()
     }
 }
@@ -17,6 +18,7 @@ dependencyResolutionManagement {
         mavenCentral()
         google()
         mavenCentral()
+        maven("https://jitpack.io")
     }
 }
 
