@@ -91,8 +91,8 @@ Deluge set as your default home app.
 
 ## Build
 
-You need JDK 17 and an Android SDK with platform 37 (the version numbers come from
-built against; see `gradle.properties`).
+You need JDK 17 and an Android SDK with platform 37 (the exact versions are the
+`baseline.*` keys in `gradle.properties`).
 
 ```sh
 ./gradlew assembleDebug
