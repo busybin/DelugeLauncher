@@ -16,8 +16,8 @@ import org.robolectric.annotation.Config
 /**
  * A Chinese launcher orders the apps by pinyin.
  *
- * Filing used to reach for the name the app carries in English, which is what put Alipay under A
- * for Alipay — a name nobody in the list is looking for. The English name is still there for
+ * Filing used to reach for the name the app carries in English, which put Alipay's Chinese name
+ * under A — a name nobody in the list is looking for. The English name is still there for
  * what pinyin cannot read (a Japanese or Korean name has no pinyin to give), and the list in
  * any other language is unchanged.
  *
@@ -53,8 +53,8 @@ class PinyinOrderTest {
 
     @Test
     fun `the pinyin wins over the english name the app carries`() {
-        // WeChat = weixin → W either way; Alipay is what tells the two apart: Alipay would file
-        // it under A, which is not where a reader of the list would look.
+        // weixin is W either way; Alipay's Chinese name is what tells the two apart: its English
+        // name would file it under A, which is not where a reader of the list would look.
         assertEquals('W', filingLetter("\u5fae\u4fe1", renamed = false, pinyin = true) { "WeChat" })
         assertEquals('Z', filingLetter("\u652f\u4ed8\u5b9d", renamed = false, pinyin = true) { "Alipay" })
         assertEquals('A', filingLetter("\u652f\u4ed8\u5b9d", renamed = false, pinyin = false) { "Alipay" })
@@ -105,16 +105,15 @@ class PinyinOrderTest {
 
         val chinese = build(pinyin = true)
         assertEquals(listOf("W", "Z"), chinese.letters)
-        // Weibo (weibo) before WeChat (weixin): by codepoint it would be the other way round.
+        // weibo before weixin: by codepoint it would be the other way round.
         assertEquals(
             listOf("\u5fae\u535a", "\u5fae\u4fe1", "\u652f\u4ed8\u5b9d"),
             chinese.rows.filterIsInstance<AppListRow.Entry>().map { it.app.label },
         )
 
         // And without pinyin the same three file by their English names, which is the report.
-        // Weibo and WeChat share the one letter, and there they are ordered by codepoint — Wei
-        // of the second character (U+4FE1) before the second of the other (U+535A) — which is exactly what pinyin gets right and this
-        // cannot.
+        // weibo and weixin share the one letter, and there they are ordered by codepoint — U+4FE1
+        // before U+535A — which is exactly what pinyin gets right and this cannot.
         val byEnglish = build(pinyin = false)
         assertEquals(listOf("A", "W"), byEnglish.letters)
         assertEquals(
