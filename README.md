@@ -1,5 +1,8 @@
 # Deluge Launcher
 
+<p align="center">
+</p>
+
 A minimal, list-based Android launcher that can freeze apps.
 
 Apps are frozen from the home screen instead of from a second app with a second list to keep in
