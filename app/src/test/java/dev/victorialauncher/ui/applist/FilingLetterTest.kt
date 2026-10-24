@@ -39,4 +39,24 @@ class FilingLetterTest {
         assertEquals('F', letter)
         assertEquals(false, asked)
     }
+
+    @Test
+    fun `japanese kanji files under the kanji heading, not its english name`() {
+        assertEquals(KANJI_HEADING, filingLetter("\u5929\u6c17", renamed = false, japanese = true) { "Weather" })
+    }
+
+    @Test
+    fun `japanese kana file under their row`() {
+        assertEquals('\u306f', filingLetter("\u30d6\u30eb\u30fc", renamed = false, japanese = true) { "Blue" })
+        assertEquals('\u304b', japaneseHeading("\u30ac\u30a4\u30c9"))
+        assertEquals('\u305f', japaneseHeading("\uff82\uff72\uff6f\uff80\uff70"))
+        assertEquals('\u3084', japaneseHeading("\u3083"))
+        assertEquals('\u308f', japaneseHeading("\u3093"))
+        assertEquals('\u3042', japaneseHeading("\u3042"))
+    }
+
+    @Test
+    fun `latin names keep their letter on a japanese phone`() {
+        assertEquals('L', filingLetter("LINE", renamed = false, japanese = true) { null })
+    }
 }
