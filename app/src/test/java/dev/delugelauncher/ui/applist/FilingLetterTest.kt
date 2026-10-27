@@ -40,6 +40,8 @@ class FilingLetterTest {
         assertEquals('\u3042', filingLetter("\u3041\u3044", renamed = false, japanese = true) { null })
         assertEquals('\u3084', filingLetter("\u3086\u304d", renamed = false, japanese = true) { null })
         assertEquals('\u306f', filingLetter("\u30d6\u30eb\u30fc", renamed = false, japanese = true) { "Blue" })
+        assertEquals('\u3042', filingLetter("\u30f4\u30a1\u30a4\u30aa\u30ea\u30f3", renamed = false, japanese = true) { null })
+        assertEquals('\u3042', filingLetter("\u3094", renamed = false, japanese = true) { null })
     }
 
     @Test
