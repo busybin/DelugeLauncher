@@ -23,6 +23,8 @@ data class NetworkRow(
     val app: AppInfo,
     val blocked: Boolean,
     val state: NetworkRowState,
+    /** The freeze link owns this row's rule: the toggle may not override it. */
+    val freezeLinked: Boolean = false,
 ) {
     val packageName: String get() = app.packageName
 }
@@ -40,6 +42,8 @@ object NetworkUi {
         pending: Set<String>,
         unknown: Set<String>,
         protectedPackages: Set<String>,
+        frozenPackages: Set<String> = emptySet(),
+        blockFreeze: Boolean = false,
         query: String = "",
         showSystem: Boolean = true,
     ): List<NetworkRow> {
@@ -51,7 +55,8 @@ object NetworkUi {
             if (!showSystem && app.system) return@forEach
             if (!seen.add(app.packageName)) return@forEach
             val isProtected = app.packageName in protectedPackages
-            val wants = app.packageName in blocked && !isProtected
+            val freezeLinked = blockFreeze && app.packageName in frozenPackages && !isProtected
+            val wants = (app.packageName in blocked || freezeLinked) && !isProtected
             val state = when {
                 isProtected -> NetworkRowState.PROTECTED
                 app.packageName in applied -> NetworkRowState.BLOCKED
@@ -60,7 +65,12 @@ object NetworkUi {
                 else -> NetworkRowState.ALLOWED
             }
             if (term.isNotEmpty() && !matches(app, term)) return@forEach
-            rows += NetworkRow(app = app, blocked = wants, state = state)
+            rows += NetworkRow(
+                app = app,
+                blocked = wants,
+                state = state,
+                freezeLinked = freezeLinked,
+            )
         }
         return rows.sortedWith(
             compareBy<NetworkRow> { it.app.label.lowercase() }

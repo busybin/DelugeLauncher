@@ -67,6 +67,41 @@ class NetworkUiTest {
     }
 
     @Test
+    fun `a frozen row is shown as blocked and owned by the freeze link`() {
+        val rows = NetworkUi.rows(
+            apps = listOf(app("a")),
+            blocked = emptySet(),
+            applied = setOf("com.example.a"),
+            pending = emptySet(),
+            unknown = emptySet(),
+            protectedPackages = emptySet(),
+            frozenPackages = setOf("com.example.a"),
+            blockFreeze = true,
+        )
+
+        assertTrue(rows.single().blocked)
+        assertTrue(rows.single().freezeLinked)
+        assertEquals(NetworkRowState.BLOCKED, rows.single().state)
+    }
+
+    @Test
+    fun `the freeze link is off when the policy is off`() {
+        val rows = NetworkUi.rows(
+            apps = listOf(app("a")),
+            blocked = emptySet(),
+            applied = emptySet(),
+            pending = emptySet(),
+            unknown = emptySet(),
+            protectedPackages = emptySet(),
+            frozenPackages = setOf("com.example.a"),
+            blockFreeze = false,
+        )
+
+        assertFalse(rows.single().blocked)
+        assertFalse(rows.single().freezeLinked)
+    }
+
+    @Test
     fun `one row per package across profiles`() {
         val rows = NetworkUi.rows(
             apps = listOf(app("a"), app("a", userSerial = 10L)),
@@ -98,8 +133,13 @@ class NetworkUiTest {
     fun `search reaches the label and the package name`() {
         val apps = listOf(app("alpha", label = "Alpha"), app("beta", label = "Beta"))
 
-        val byLabel = NetworkUi.rows(apps, emptySet(), emptySet(), emptySet(), emptySet(), emptySet(), "alph")
-        val byPackage = NetworkUi.rows(apps, emptySet(), emptySet(), emptySet(), emptySet(), emptySet(), "example.beta")
+        val byLabel = NetworkUi.rows(
+            apps, emptySet(), emptySet(), emptySet(), emptySet(), emptySet(), query = "alph",
+        )
+        val byPackage = NetworkUi.rows(
+            apps, emptySet(), emptySet(), emptySet(), emptySet(), emptySet(),
+            query = "example.beta",
+        )
 
         assertEquals(listOf("com.example.alpha"), byLabel.map { it.packageName })
         assertEquals(listOf("com.example.beta"), byPackage.map { it.packageName })

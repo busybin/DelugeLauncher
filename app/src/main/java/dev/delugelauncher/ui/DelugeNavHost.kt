@@ -80,6 +80,7 @@ import dev.delugelauncher.data.BackupCrypto
 import dev.delugelauncher.data.FreezeSort
 import dev.delugelauncher.data.Hibernation
 import dev.delugelauncher.data.FreezeSourceFilter
+import dev.delugelauncher.data.FreezeTargetKey
 import dev.delugelauncher.data.FreezeStateFilter
 import dev.delugelauncher.data.needsTimes
 import dev.delugelauncher.data.FavoritesSource
@@ -2682,6 +2683,9 @@ fun DelugeNavHost(
                 pending = networkPending,
                 unknown = networkUnknown,
                 protectedPackages = protectedPackages,
+                frozenPackages = freezeApplied.mapTo(mutableSetOf()) {
+                    FreezeTargetKey.packageName(it)
+                },
                 status = networkStatus,
                 mode = networkMode,
                 blockNewApps = networkBlockNewApps,

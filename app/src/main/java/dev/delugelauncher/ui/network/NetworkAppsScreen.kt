@@ -85,6 +85,7 @@ fun NetworkAppsScreen(
     pending: Set<String>,
     unknown: Set<String>,
     protectedPackages: Set<String>,
+    frozenPackages: Set<String>,
     status: NetworkStatus,
     mode: NetworkMode,
     blockNewApps: Boolean,
@@ -106,6 +107,8 @@ fun NetworkAppsScreen(
         pending = pending,
         unknown = unknown,
         protectedPackages = protectedPackages,
+        frozenPackages = frozenPackages,
+        blockFreeze = blockFreeze,
         query = query,
         showSystem = showSystem,
     )
@@ -203,7 +206,8 @@ fun NetworkAppsScreen(
                     NetworkRowCard(
                         row = row,
                         iconSizeDp = iconSizeDp,
-                        enabled = usable && row.state != NetworkRowState.PROTECTED,
+                        enabled = usable && row.state != NetworkRowState.PROTECTED &&
+                            !row.freezeLinked,
                         onToggle = { onSetBlocked(row.app, !row.blocked) },
                     )
                 }
@@ -385,7 +389,11 @@ private fun NetworkRowCard(
                 modifier = Modifier.weight(1f),
             )
             Text(
-                text = stateLabel(row.state),
+                text = if (row.freezeLinked && row.state == NetworkRowState.BLOCKED) {
+                    stringResource(R.string.network_state_frozen)
+                } else {
+                    stateLabel(row.state)
+                },
                 style = MaterialTheme.typography.labelLarge,
                 color = when (row.state) {
                     NetworkRowState.BLOCKED -> MaterialTheme.colorScheme.primary
