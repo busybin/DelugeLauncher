@@ -1029,18 +1029,12 @@
     <string name="freeze_bulk_add">リストに追加</string>
     <string name="freeze_bulk_remove">リストから削除</string>
     <string name="freeze_methods_table_title">ひと目で比較</string>
-    <string name="deep_freeze_title">深い凍結</string>
-    <string name="deep_freeze_needs_access">Shizuku または root が必要です。デバイス所有者では適用できません。</string>
-    <string name="deep_freeze_on_done">深い凍結をオンにしました: %1$d 個のアプリを強化しました。</string>
-    <string name="deep_freeze_off_done">深い凍結をオフにしました: %1$d 個のアプリを元に戻しました。</string>
-    <string name="deep_freeze_partial">%1$d 個のアプリを変更できませんでした。次回の実行で再試行します。</string>
     <string name="freeze_state_off_title">凍結はオフです</string>
     <string name="freeze_state_off_body">オンにするとアプリの追加・方式の選択・凍結ができます。オフの間は何も凍結しません。</string>
     <string name="freeze_choose_default_title">既定の方式を選択</string>
     <string name="freeze_choose_default_body">このアプリにはまだ方式がありません。新しいアプリに使う方式を選んでください。後で個別に変更できます。</string>
     <string name="freeze_choose_default_compare">方式を比較</string>
     <string name="freeze_search_clear">クリア</string>
-    <string name="deep_freeze_detail">一時停止中のアプリでは、バックグラウンド・通知・ウェイクロック・前面サービスも止めます。通信はファイアウォールが担当します。</string>
     <string name="settings_dev_scale">画面スケール</string>
     <string name="settings_dev_scale_detail">開発者モード内のみ。実際より小さい/大きい画面を再現します。オフにすると元に戻ります。</string>
 </resources>

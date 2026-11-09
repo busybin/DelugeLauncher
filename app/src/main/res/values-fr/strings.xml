@@ -1031,18 +1031,12 @@
     <string name="freeze_bulk_add">Ajouter à la liste</string>
     <string name="freeze_bulk_remove">Retirer de la liste</string>
     <string name="freeze_methods_table_title">D\'un coup d\'œil</string>
-    <string name="deep_freeze_title">Congélation profonde</string>
-    <string name="deep_freeze_needs_access">Nécessite Shizuku ou root. Un propriétaire de l\'appareil ne peut pas les appliquer.</string>
-    <string name="deep_freeze_on_done">Congélation profonde activée : %1$d apps renforcées.</string>
-    <string name="deep_freeze_off_done">Congélation profonde désactivée : %1$d apps restaurées.</string>
-    <string name="deep_freeze_partial">Impossible de modifier %1$d apps. Elles seront réessayées au prochain passage.</string>
     <string name="freeze_state_off_title">Le gel est désactivé</string>
     <string name="freeze_state_off_body">Activez-le pour ajouter des apps, choisir des méthodes et les geler. Rien n\'est gelé tant qu\'il est désactivé.</string>
     <string name="freeze_choose_default_title">Choisir une méthode par défaut</string>
     <string name="freeze_choose_default_body">Cette app n\'a pas encore de méthode. Choisissez celle des nouvelles apps ; modifiable ensuite par app.</string>
     <string name="freeze_choose_default_compare">Comparer les méthodes</string>
     <string name="freeze_search_clear">Effacer</string>
-    <string name="deep_freeze_detail">Pour les apps suspendues, bloque aussi l\'arrière-plan, les notifications, les wake locks et les services de premier plan. Le réseau reste au pare-feu.</string>
     <string name="settings_dev_scale">Échelle de l\'écran</string>
     <string name="settings_dev_scale_detail">Uniquement en mode développeur. Simule un écran plus petit ou plus grand ; la désactivation restaure l\'original.</string>
 </resources>

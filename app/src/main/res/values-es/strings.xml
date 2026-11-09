@@ -1031,18 +1031,12 @@
     <string name="freeze_bulk_add">Añadir a la lista</string>
     <string name="freeze_bulk_remove">Quitar de la lista</string>
     <string name="freeze_methods_table_title">De un vistazo</string>
-    <string name="deep_freeze_title">Congelación profunda</string>
-    <string name="deep_freeze_needs_access">Requiere Shizuku o root. El propietario del dispositivo no puede aplicar estas restricciones.</string>
-    <string name="deep_freeze_on_done">Congelación profunda activada: %1$d apps reforzadas.</string>
-    <string name="deep_freeze_off_done">Congelación profunda desactivada: %1$d apps restauradas.</string>
-    <string name="deep_freeze_partial">No se pudieron cambiar %1$d apps. Se reintentará en la próxima ejecución.</string>
     <string name="freeze_state_off_title">La congelación está desactivada</string>
     <string name="freeze_state_off_body">Actívala para añadir apps, elegir métodos y congelarlas. Mientras está desactivada no se congela nada.</string>
     <string name="freeze_choose_default_title">Elige un método por defecto</string>
     <string name="freeze_choose_default_body">Esta app aún no tiene método. Elige el que usarán las apps nuevas; luego puedes cambiarlo por app.</string>
     <string name="freeze_choose_default_compare">Comparar métodos</string>
     <string name="freeze_search_clear">Borrar</string>
-    <string name="deep_freeze_detail">En apps suspendidas, bloquea también segundo plano, notificaciones, wake locks y servicios en primer plano. La red queda en el firewall.</string>
     <string name="settings_dev_scale">Escala de pantalla</string>
     <string name="settings_dev_scale_detail">Solo en modo desarrollador. Simula una pantalla menor o mayor; al desactivarlo se restaura.</string>
 </resources>

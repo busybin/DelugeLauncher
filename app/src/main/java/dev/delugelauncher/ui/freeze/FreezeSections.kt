@@ -22,7 +22,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -208,62 +207,6 @@ fun FreezeStateCard(
                     onListed = onListed,
                     onFrozen = onFrozen,
                     onPermanent = onPermanent,
-                )
-            }
-        }
-    }
-}
-
-/**
- * The hardening layer over freezing: not a fifth method, a switch that adds restrictions to
- * every frozen row. Off is immediate and restores the rows without thawing them.
- */
-@Composable
-fun DeepFreezeRow(
-    enabled: Boolean,
-    available: Boolean,
-    busy: Boolean = false,
-    progress: Float? = null,
-    onToggle: (Boolean) -> Unit,
-) {
-    AccessSurface {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.deep_freeze_title),
-                        style = MaterialTheme.typography.titleSmall,
-                    )
-                    Text(
-                        text = stringResource(R.string.deep_freeze_detail),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
-                        modifier = Modifier.padding(top = 2.dp),
-                    )
-                }
-                Spacer(Modifier.width(12.dp))
-                if (!busy) {
-                    Switch(
-                        checked = enabled,
-                        // Still switchable when on, so a lost channel does not trap the user
-                        // with restrictions that cannot be undone.
-                        enabled = available || enabled,
-                        onCheckedChange = onToggle,
-                        modifier = Modifier.testTag("deep-freeze-switch"),
-                    )
-                }
-            }
-            if (busy) {
-                LinearProgressIndicator(
-                    progress = { progress ?: 0f },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 10.dp)
-                        .testTag("deep-freeze-progress"),
                 )
             }
         }

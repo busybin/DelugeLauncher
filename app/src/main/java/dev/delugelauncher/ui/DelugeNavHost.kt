@@ -551,39 +551,6 @@ fun DelugeNavHost(
     }
     val externalControlEnabled by app.prefs.externalControlEnabled.collectAsState(initial = false)
     val externalControlToken by app.prefs.externalControlToken.collectAsState(initial = null)
-    val deepFreezeEnabled by app.prefs.deepFreezeEnabled.collectAsState(initial = false)
-    // Hardening or restoring many rows takes a shell round trip; the switch becomes a progress
-    // bar while it runs, and a second tap waits instead of racing the first run.
-    var deepFreezeBusy by remember { mutableStateOf(false) }
-    var deepFreezeProgress by remember { mutableStateOf<Float?>(null) }
-    // Off is a restore, not a thaw: every hardened row gets its network and app-ops back and
-    // stays frozen. Both directions report what happened, including a partial undo.
-    val setDeepFreeze: (Boolean) -> Unit = { enabled ->
-        if (!deepFreezeBusy) {
-            deepFreezeBusy = true
-            deepFreezeProgress = 0f
-            scope.launch {
-                try {
-                    val result = app.freezeManager.setDeepFreeze(enabled) { done, total ->
-                        deepFreezeProgress = if (total > 0) done.toFloat() / total else 1f
-                    }
-                    val message = when {
-                        result.noAccess -> context.getString(R.string.deep_freeze_needs_access)
-                        result.failed > 0 ->
-                            context.getString(R.string.deep_freeze_partial, result.failed)
-                        enabled -> context.getString(R.string.deep_freeze_on_done, result.done)
-                        else -> context.getString(R.string.deep_freeze_off_done, result.done)
-                    }
-                    withContext(Dispatchers.Main) {
-                        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
-                    }
-                } finally {
-                    deepFreezeBusy = false
-                    deepFreezeProgress = null
-                }
-            }
-        }
-    }
     val freezeMethods by app.prefs.freezeMethods.collectAsState(initial = emptyMap())
     val freezeApplied by app.prefs.freezeApplied.collectAsState(initial = emptySet())
     val freezePinned by app.prefs.freezePinned.collectAsState(initial = emptySet())
@@ -2315,10 +2282,6 @@ fun DelugeNavHost(
                 protectEssentials = freezeProtect,
                 freezeEnabled = freezeEnabled,
                 onSetFreezeEnabled = setFreezeEnabled,
-                deepFreeze = deepFreezeEnabled,
-                deepFreezeBusy = deepFreezeBusy,
-                deepFreezeProgress = deepFreezeProgress,
-                onSetDeepFreeze = setDeepFreeze,
                 onAddToPlan = { appInfo, method ->
                     scope.launch {
                         val message = when (app.freezeManager.addToPlan(appInfo, method)) {

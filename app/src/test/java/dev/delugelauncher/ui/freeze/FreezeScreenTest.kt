@@ -76,7 +76,6 @@ class FreezeScreenTest {
         var addedAndFrozen: Pair<AppInfo, FreezeMethod>? = null
         var defaultMethod: FreezeMethod? = null
         var defaultCleared = false
-        var deepFreeze: Boolean? = null
     }
 
     private fun showScreen(
@@ -90,9 +89,6 @@ class FreezeScreenTest {
         defaultMethod: FreezeMethod? = FreezeMethod.SUSPEND,
         query: String = "",
         protected: Set<String> = emptySet(),
-        deepFreeze: Boolean = false,
-        deepFreezeBusy: Boolean = false,
-        deepFreezeProgress: Float? = null,
     ) {
         compose.setContent {
             FreezeAppsScreen(
@@ -121,10 +117,6 @@ class FreezeScreenTest {
                 autoSkipForeground = true,
                 autoSkipNotifications = true,
                 protectEssentials = true,
-                deepFreeze = deepFreeze,
-                deepFreezeBusy = deepFreezeBusy,
-                deepFreezeProgress = deepFreezeProgress,
-                onSetDeepFreeze = { calls.deepFreeze = it },
                 onAddToPlan = { target, method ->
                     calls.added = target
                     calls.addedMethod = method
@@ -162,24 +154,6 @@ class FreezeScreenTest {
                 onBack = {},
             )
         }
-    }
-
-    @Test
-    fun `the deep freeze switch reports its new state`() {
-        val calls = Calls()
-        showScreen(calls = calls)
-
-        compose.onNodeWithTag("deep-freeze-switch").performClick()
-
-        assertEquals(true, calls.deepFreeze)
-    }
-
-    @Test
-    fun `the deep freeze switch becomes a progress bar while it runs`() {
-        showScreen(deepFreezeBusy = true)
-
-        compose.onNodeWithTag("deep-freeze-progress").assertExists()
-        compose.onNodeWithTag("deep-freeze-switch").assertDoesNotExist()
     }
 
     @Test

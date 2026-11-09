@@ -1446,32 +1446,6 @@ class FreezeManager(private val context: Context, private val prefs: Prefs) {
     }
 
     /**
-     * Turns the hardening layer on or off for the whole list.
-     *
-     * On hardens every suspended row, including rows frozen before the switch existed. Off is
-     * immediate and does not freeze anything: every hardened row gets its app-ops back, and
-     * the freeze state itself is left exactly as it was. A missing channel refuses the switch
-     * on; turning it off still flips the switch, keeping the journal so the next run with a
-     * channel can finish the undo.
-     */
-    suspend fun setDeepFreeze(
-        enabled: Boolean,
-        onProgress: ((Int, Int) -> Unit)? = null,
-    ): DeepFreezeResult = gate.withLock {
-        if (enabled) {
-            if (!prefs.freezeEnabledNow()) return@withLock DeepFreezeResult(noAccess = true)
-            if (ensureAccess() == FreezeAccess.NONE) return@withLock DeepFreezeResult(noAccess = true)
-            prefs.setDeepFreezeEnabled(true)
-            _changes.value += 1
-            return@withLock deepFreeze.sync(prefs.freezeAppliedNow(), onProgress)
-        }
-        val result = deepFreeze.release(onProgress = onProgress)
-        prefs.setDeepFreezeEnabled(false)
-        _changes.value += 1
-        result
-    }
-
-    /**
      * Inverts the selection within one method: listed apps leave the list, unlisted ones join
      * it. Apps listed under another method are left where they are.
      *

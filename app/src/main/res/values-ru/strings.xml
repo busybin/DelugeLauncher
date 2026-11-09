@@ -1043,18 +1043,12 @@
     <string name="freeze_bulk_add">Добавить в список</string>
     <string name="freeze_bulk_remove">Убрать из списка</string>
     <string name="freeze_methods_table_title">Кратко</string>
-    <string name="deep_freeze_title">Глубокая заморозка</string>
-    <string name="deep_freeze_needs_access">Нужен Shizuku или root. Владелец устройства не может применить эти ограничения.</string>
-    <string name="deep_freeze_on_done">Глубокая заморозка включена: усилено приложений — %1$d.</string>
-    <string name="deep_freeze_off_done">Глубокая заморозка выключена: восстановлено приложений — %1$d.</string>
-    <string name="deep_freeze_partial">Не удалось изменить приложений: %1$d. Запись останется для повторной попытки.</string>
     <string name="freeze_state_off_title">Заморозка выключена</string>
     <string name="freeze_state_off_body">Включите её, чтобы добавлять приложения, выбирать способы и замораживать. Пока выключена, ничего не замораживается.</string>
     <string name="freeze_choose_default_title">Выберите способ по умолчанию</string>
     <string name="freeze_choose_default_body">У этого приложения ещё нет способа. Выберите способ для новых приложений; потом можно менять по одному.</string>
     <string name="freeze_choose_default_compare">Сравнить способы</string>
     <string name="freeze_search_clear">Очистить</string>
-    <string name="deep_freeze_detail">Для приостановленных приложений также блокирует фон, уведомления, wake lock и foreground-сервисы. Сеть остаётся за файрволом.</string>
     <string name="settings_dev_scale">Масштаб экрана</string>
     <string name="settings_dev_scale_detail">Только в режиме разработчика. Имитирует экран меньше или больше; выключение возвращает как было.</string>
 </resources>

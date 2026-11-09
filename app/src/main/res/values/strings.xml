@@ -1058,18 +1058,12 @@
     <string name="freeze_bulk_add">Add to the list</string>
     <string name="freeze_bulk_remove">Remove from the list</string>
     <string name="freeze_methods_table_title">At a glance</string>
-    <string name="deep_freeze_title">Deep freeze</string>
-    <string name="deep_freeze_needs_access">Needs Shizuku or root. A device owner cannot apply these restrictions.</string>
-    <string name="deep_freeze_on_done">Deep freeze on: %1$d apps hardened.</string>
-    <string name="deep_freeze_off_done">Deep freeze off: %1$d apps restored.</string>
-    <string name="deep_freeze_partial">Could not change %1$d apps. They stay on record for the next attempt.</string>
     <string name="freeze_state_off_title">Freezing is off</string>
     <string name="freeze_state_off_body">Turn it on to list apps, pick methods and freeze them. Nothing is frozen while it is off.</string>
     <string name="freeze_choose_default_title">Choose a default method</string>
     <string name="freeze_choose_default_body">This app has no method yet. Pick the method new apps should use; you can change it per app later.</string>
     <string name="freeze_choose_default_compare">Compare methods</string>
     <string name="freeze_search_clear">Clear</string>
-    <string name="deep_freeze_detail">For suspended apps, also block background work, notifications, wake locks and foreground services. Network stays with the firewall.</string>
     <string name="settings_dev_scale">Screen scale</string>
     <string name="settings_dev_scale_detail">Only inside developer mode. Pretends the screen is smaller or larger than it is; switching developer mode off puts it back.</string>
 </resources>

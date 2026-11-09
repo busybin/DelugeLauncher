@@ -205,7 +205,7 @@ object DeepFreezeJournal {
 }
 
 /**
- * The hardening layer behind the deep freeze switch.
+ * The hardening layer that rides along with a suspend.
  *
  * It only ever touches rows held by a suspend. Stop is a one-shot kill and the people who
  * pick it want the app back on a tap; disable and hide already stop every component. Suspend
@@ -227,8 +227,6 @@ class DeepFreeze(
 
     private fun levers(): List<DeepFreezeLever> = DeepFreezeCommands.levers(api)
 
-    suspend fun enabled(): Boolean = prefs.deepFreezeEnabledNow()
-
     /**
      * Adds every supported lever to [targets]; returns the number of rows written.
      *
@@ -241,7 +239,6 @@ class DeepFreeze(
         onProgress: ((Int, Int) -> Unit)? = null,
     ): DeepFreezeResult = withContext(Dispatchers.IO) {
         if (targets.isEmpty()) return@withContext DeepFreezeResult()
-        if (!prefs.deepFreezeEnabledNow()) return@withContext DeepFreezeResult()
         val active = levers()
         if (active.isEmpty()) return@withContext DeepFreezeResult(noAccess = true)
         var journal = readJournal()
@@ -342,11 +339,10 @@ class DeepFreeze(
     }
 
     /**
-     * Makes the journal match [applied] and the switch.
+     * Makes the journal match [applied].
      *
      * Only rows held by a suspend are hardened; everything else in the journal goes back.
-     * Off means all of them go back. A missing channel leaves the journal alone for the next
-     * attempt.
+     * A missing channel leaves the journal alone for the next attempt.
      */
     suspend fun sync(
         applied: Set<String>,
@@ -355,7 +351,7 @@ class DeepFreeze(
         val journal = readJournal()
         val methods = prefs.freezeMethodsNow()
         val suspended = applied.filter { methods[it] == FreezeMethod.SUSPEND }.toSet()
-        val desired = if (prefs.deepFreezeEnabledNow()) suspended else emptySet()
+        val desired = suspended
         val extra = journal.keys - desired
         var done = 0
         var failed = 0

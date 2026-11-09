@@ -484,9 +484,6 @@ class Prefs(private val context: Context) {
         val UPDATE_CONSENT = intPreferencesKey("update_consent")
         val LAST_UPDATE_PROMPT = longPreferencesKey("last_update_prompt")
         val FREEZE_ENABLED = booleanPreferencesKey("freeze_enabled")
-        // The hardening layer over freezing: network, background, notifications and the rest.
-        // Off by default, and a shell channel is required to turn it on.
-        val DEEP_FREEZE = booleanPreferencesKey("deep_freeze")
         // What has to be put back for each hardened row, as JSON. Written after the commands,
         // so a crash mid-freeze cannot claim an undo that was never applied.
         val DEEP_FREEZE_JOURNAL = stringPreferencesKey("deep_freeze_journal")
@@ -710,21 +707,6 @@ class Prefs(private val context: Context) {
         data.map { it[Keys.FREEZE_ENABLED] ?: true }.distinctUntilChanged()
 
     suspend fun freezeEnabledNow(): Boolean = freezeEnabled.first()
-
-    /**
-     * Whether frozen apps are hardened as well as frozen.
-     *
-     * Not a freeze method: it is a layer over whichever method a row uses. Off by default,
-     * and turning it off puts every hardened row back without freezing anything.
-     */
-    val deepFreezeEnabled: Flow<Boolean> =
-        data.map { it[Keys.DEEP_FREEZE] ?: false }.distinctUntilChanged()
-
-    suspend fun deepFreezeEnabledNow(): Boolean = deepFreezeEnabled.first()
-
-    suspend fun setDeepFreezeEnabled(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.DEEP_FREEZE] = enabled }
-    }
 
     /** The undo record for deep freeze, as JSON written by [DeepFreezeJournal]. */
     val deepFreezeJournal: Flow<String> =

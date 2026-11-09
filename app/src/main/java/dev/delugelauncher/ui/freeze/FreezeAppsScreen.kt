@@ -115,10 +115,6 @@ fun FreezeAppsScreen(
     protectEssentials: Boolean,
     freezeEnabled: Boolean = true,
     onSetFreezeEnabled: (Boolean) -> Unit = {},
-    deepFreeze: Boolean = false,
-    deepFreezeBusy: Boolean = false,
-    deepFreezeProgress: Float? = null,
-    onSetDeepFreeze: (Boolean) -> Unit = {},
     onAddToPlan: (AppInfo, FreezeMethod) -> Unit,
     onAddAndFreeze: (AppInfo, FreezeMethod) -> Unit = { _, _ -> },
     onSetApplied: (AppInfo, Boolean) -> Unit,
@@ -409,16 +405,6 @@ fun FreezeAppsScreen(
                     }
                 }
                 if (freezeEnabled) {
-                    item {
-                        DeepFreezeRow(
-                            enabled = deepFreeze,
-                            available = status.rootGranted ||
-                                (status.shizukuRunning && status.shizukuAuthorized),
-                            busy = deepFreezeBusy,
-                            progress = deepFreezeProgress,
-                            onToggle = onSetDeepFreeze,
-                        )
-                    }
                     item {
                         FreezeActionGrid(
                             defaultMethod = defaultMethod,
