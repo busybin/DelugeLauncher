@@ -1040,7 +1040,7 @@
     <string name="freeze_choose_default_body">这个应用还没有冻结方式。选一个作为新应用的默认值，之后可以逐个应用修改。</string>
     <string name="freeze_choose_default_compare">对比冻结方式</string>
     <string name="freeze_search_clear">清除</string>
-    <string name="deep_freeze_detail">对已冻结应用断网、限制后台、静音通知、禁止唤醒锁与前台服务。</string>
+    <string name="deep_freeze_detail">对已暂停的应用，另外限制后台、静音通知、禁止唤醒锁与前台服务。断网由防火墙负责。</string>
     <string name="settings_dev_scale">屏幕缩放</string>
     <string name="settings_dev_scale_detail">仅在开发者模式内。模拟比实际更小或更大的屏幕；关闭开发者模式后自动还原。</string>
 </resources>

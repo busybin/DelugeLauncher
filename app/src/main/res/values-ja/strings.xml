@@ -1040,7 +1040,7 @@
     <string name="freeze_choose_default_body">このアプリにはまだ方式がありません。新しいアプリに使う方式を選んでください。後で個別に変更できます。</string>
     <string name="freeze_choose_default_compare">方式を比較</string>
     <string name="freeze_search_clear">クリア</string>
-    <string name="deep_freeze_detail">通信・バックグラウンド・通知・ウェイクロック・前面サービスを止めます。</string>
+    <string name="deep_freeze_detail">一時停止中のアプリでは、バックグラウンド・通知・ウェイクロック・前面サービスも止めます。通信はファイアウォールが担当します。</string>
     <string name="settings_dev_scale">画面スケール</string>
     <string name="settings_dev_scale_detail">開発者モード内のみ。実際より小さい/大きい画面を再現します。オフにすると元に戻ります。</string>
 </resources>

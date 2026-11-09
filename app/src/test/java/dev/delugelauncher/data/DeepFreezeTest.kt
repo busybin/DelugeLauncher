@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The hardening layer's pure half: which levers a platform gets, the order they run in, and
+ * The hardening layer's pure half: which app-ops a platform gets, the order they run in, and
  * the undo record that has to survive a second freeze.
  */
 class DeepFreezeTest {
@@ -22,24 +22,27 @@ class DeepFreezeTest {
     }
 
     @Test
-    fun `foreground lever waits for android 9 and network for android 11`() {
-        val old = DeepFreezeCommands.levers(27)
-        assertFalse(old.contains(DeepFreezeLever.FOREGROUND))
-        assertFalse(old.contains(DeepFreezeLever.NETWORK))
+    fun `foreground lever waits for android 9`() {
+        assertFalse(DeepFreezeCommands.levers(27).contains(DeepFreezeLever.FOREGROUND))
         assertTrue(DeepFreezeCommands.levers(28).contains(DeepFreezeLever.FOREGROUND))
-        assertTrue(DeepFreezeCommands.levers(30).contains(DeepFreezeLever.NETWORK))
     }
 
     @Test
-    fun `hardening cuts the network first and then the app-ops`() {
+    fun `background work is never a lever`() {
+        val ops = DeepFreezeCommands.levers(34).mapNotNull { it.op }
+        assertFalse(ops.contains("RUN_IN_BACKGROUND"))
+        assertEquals(
+            listOf("POST_NOTIFICATION", "WAKE_LOCK", "START_FOREGROUND"),
+            ops,
+        )
+    }
+
+    @Test
+    fun `hardening writes app-ops only`() {
         val script = DeepFreezeCommands.hardenScript(listOf(target), DeepFreezeCommands.levers(34))
 
-        assertTrue(script.startsWith("cmd connectivity set-chain3-enabled true"))
-        assertTrue(
-            script.indexOf("set-package-networking-enabled false com.example.app") <
-                script.indexOf("RUN_IN_BACKGROUND ignore")
-        )
-        assertTrue(script.contains("appops set --user 0 com.example.app RUN_IN_BACKGROUND ignore"))
+        assertFalse(script.contains("set-chain3-enabled"))
+        assertFalse(script.contains("set-package-networking-enabled"))
         assertTrue(script.contains("appops set --user 0 com.example.app POST_NOTIFICATION ignore"))
         assertTrue(script.contains("appops set --user 0 com.example.app WAKE_LOCK ignore"))
         assertTrue(script.contains("appops set --user 0 com.example.app START_FOREGROUND ignore"))
@@ -81,8 +84,6 @@ class DeepFreezeTest {
         )
 
         assertEquals("allow", twice.getValue(key).ops["WAKE_LOCK"])
-        assertEquals("default", twice.getValue(key).ops["RUN_IN_BACKGROUND"])
-        assertTrue(twice.getValue(key).network)
         assertEquals(twice, DeepFreezeJournal.decode(DeepFreezeJournal.encode(twice)))
     }
 
@@ -92,14 +93,13 @@ class DeepFreezeTest {
             key to DeepFreezeRecord(
                 packageName = target.packageName,
                 userId = 0,
-                network = true,
                 ops = mapOf("WAKE_LOCK" to "allow"),
             )
         )
 
-        val script = DeepFreezeCommands.releaseScript(journal, network = true, ops = true)
+        val script = DeepFreezeCommands.releaseScript(journal)
 
-        assertTrue(script.contains("set-package-networking-enabled true com.example.app"))
+        assertFalse(script.contains("set-package-networking-enabled"))
         assertTrue(script.contains("appops set --user 0 com.example.app WAKE_LOCK allow"))
         assertTrue(script.contains(DeepFreezeCommands.FAIL_MARK))
         // Every row starts in its own block, so a failure can be charged to that row alone.
@@ -127,19 +127,17 @@ class DeepFreezeTest {
     }
 
     @Test
-    fun `a work profile record never touches the shared network rule`() {
+    fun `a work profile record stays inside its own profile`() {
         val work = mapOf(
             key to DeepFreezeRecord(
                 packageName = target.packageName,
                 userId = 1,
-                network = true,
                 ops = mapOf("WAKE_LOCK" to "allow"),
             )
         )
 
-        val script = DeepFreezeCommands.releaseScript(work, network = true, ops = true)
+        val script = DeepFreezeCommands.releaseScript(work)
 
-        assertFalse(script.contains("set-package-networking-enabled"))
         assertTrue(script.contains("appops set --user 1 com.example.app WAKE_LOCK allow"))
     }
 
@@ -151,12 +149,11 @@ class DeepFreezeTest {
         ) { _, lever -> lever != DeepFreezeLever.WAKE_LOCK }
 
         assertFalse(script.contains("WAKE_LOCK"))
-        assertTrue(script.contains("RUN_IN_BACKGROUND ignore"))
-        assertTrue(script.contains("set-package-networking-enabled false"))
+        assertTrue(script.contains("POST_NOTIFICATION ignore"))
     }
 
     @Test
-    fun `hardening a work profile leaves the network alone`() {
+    fun `hardening a work profile still writes its own app-ops`() {
         val work = FreezeTarget(
             packageName = target.packageName,
             userId = 1,
@@ -168,9 +165,7 @@ class DeepFreezeTest {
             DeepFreezeCommands.levers(34),
         )
 
-        assertFalse(script.contains("set-chain3-enabled"))
-        assertFalse(script.contains("set-package-networking-enabled"))
-        assertTrue(script.contains("appops set --user 1 com.example.app RUN_IN_BACKGROUND ignore"))
+        assertTrue(script.contains("appops set --user 1 com.example.app WAKE_LOCK ignore"))
     }
 
     @Test
@@ -180,46 +175,10 @@ class DeepFreezeTest {
             mapOf(key to target),
             DeepFreezeCommands.levers(34),
             emptyMap(),
-        ) { _, lever -> lever == DeepFreezeLever.NETWORK }
+        ) { _, lever -> lever == DeepFreezeLever.NOTIFICATIONS }
 
         val record = merged.getValue(key)
-        assertTrue(record.network)
-        assertTrue(record.ops.isEmpty())
-    }
-
-    @Test
-    fun `the journal never records a network rule for a work profile`() {
-        val work = FreezeTarget(
-            packageName = target.packageName,
-            userId = 1,
-            userSerial = 10,
-        )
-
-        val merged = DeepFreezeJournal.merge(
-            emptyMap(),
-            mapOf(work.key to work),
-            DeepFreezeCommands.levers(34),
-            emptyMap(),
-        )
-
-        assertFalse(merged.getValue(work.key).network)
-    }
-
-    @Test
-    fun `releasing only the network keeps the app-op record`() {
-        val journal = mapOf(
-            key to DeepFreezeRecord(
-                packageName = target.packageName,
-                userId = 0,
-                network = true,
-                ops = mapOf("WAKE_LOCK" to "allow"),
-            )
-        )
-
-        val script = DeepFreezeCommands.releaseScript(journal, network = true, ops = false)
-
-        assertFalse(script.contains("WAKE_LOCK"))
-        assertTrue(script.contains("set-package-networking-enabled true"))
+        assertEquals(setOf("POST_NOTIFICATION"), record.ops.keys)
     }
 
     @Test

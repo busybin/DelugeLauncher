@@ -798,7 +798,7 @@
     <string name="network_block_new_apps">Block new apps</string>
     <string name="network_block_new_apps_detail">An app installed while the firewall is on joins the list.</string>
     <string name="network_block_freeze">Block frozen apps</string>
-    <string name="network_block_freeze_detail">A row marked permanent is cut off when it is frozen.</string>
+    <string name="network_block_freeze_detail">Every frozen app is cut off while it is frozen, whatever method holds it.</string>
     <string name="network_reboot_note">The system forgets these rules on reboot; they are written again at start-up.</string>
     <string name="network_sync">Sync now</string>
     <string name="network_search_hint">Search apps</string>
@@ -1069,7 +1069,7 @@
     <string name="freeze_choose_default_body">This app has no method yet. Pick the method new apps should use; you can change it per app later.</string>
     <string name="freeze_choose_default_compare">Compare methods</string>
     <string name="freeze_search_clear">Clear</string>
-    <string name="deep_freeze_detail">Cut network, background work, notifications, wake locks and foreground services for frozen apps.</string>
+    <string name="deep_freeze_detail">For suspended apps, also block background work, notifications, wake locks and foreground services. Network stays with the firewall.</string>
     <string name="settings_dev_scale">Screen scale</string>
     <string name="settings_dev_scale_detail">Only inside developer mode. Pretends the screen is smaller or larger than it is; switching developer mode off puts it back.</string>
 </resources>

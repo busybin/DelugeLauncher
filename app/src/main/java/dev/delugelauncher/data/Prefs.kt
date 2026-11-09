@@ -924,7 +924,7 @@ class Prefs(private val context: Context) {
         mode = networkModeNow(),
         blocked = networkBlockedNow(),
         blockNewApps = networkBlockNewAppsNow(),
-        blockPermanentFreezes = networkBlockFreezeNow(),
+        blockFrozenApps = networkBlockFreezeNow(),
     )
 
     /** Adds flags in one transaction, so a concurrent toggle is not lost. */

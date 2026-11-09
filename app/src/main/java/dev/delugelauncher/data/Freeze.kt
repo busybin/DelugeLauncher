@@ -1062,9 +1062,9 @@ class FreezeManager(private val context: Context, private val prefs: Prefs) {
         upgradeSuspendDialog()
         // Existing plans written by a build without a backup get one on the first visit.
         writeBackup()
-        // A reboot clears the network rules while the app-ops survive, so this is also where
-        // the network half is replayed for rows that are still frozen. Under the gate: a sync
-        // racing a user's freeze/unfreeze would write the journal from a stale snapshot.
+        // Rows frozen before this build or before the switch was on still need their app-ops,
+        // and rows no longer suspended need them back. Under the gate: a sync racing a user's
+        // freeze/unfreeze would write the journal from a stale snapshot.
         gate.withLock { deepFreeze.sync(prefs.freezeAppliedNow()) }
     }
 
@@ -1448,11 +1448,11 @@ class FreezeManager(private val context: Context, private val prefs: Prefs) {
     /**
      * Turns the hardening layer on or off for the whole list.
      *
-     * On hardens every row the record says is frozen, including rows frozen before the switch
-     * existed. Off is immediate and does not freeze anything: every hardened row gets its
-     * network and app-ops back, and the freeze state itself is left exactly as it was. A
-     * missing channel refuses the switch on; turning it off still flips the switch, keeping
-     * the journal so the next run with a channel can finish the undo.
+     * On hardens every suspended row, including rows frozen before the switch existed. Off is
+     * immediate and does not freeze anything: every hardened row gets its app-ops back, and
+     * the freeze state itself is left exactly as it was. A missing channel refuses the switch
+     * on; turning it off still flips the switch, keeping the journal so the next run with a
+     * channel can finish the undo.
      */
     suspend fun setDeepFreeze(
         enabled: Boolean,
@@ -2410,19 +2410,16 @@ class FreezeManager(private val context: Context, private val prefs: Prefs) {
                 key to (method to target)
             }
         if (resolved.isEmpty()) return emptySet()
-        // Hardening comes first: the app is already offline and muted by the time it is
-        // frozen, not a moment later. A failed freeze is rolled back below.
+        // Hardening comes first: the app is already muted by the time it is suspended, not a
+        // moment later. A failed freeze is rolled back below. Only suspend rows take app-ops:
+        // stop is a one-shot kill, disable and hide already stop every component.
         // The cleanup pass runs its targets as STOP even when the row is held by a suspend,
-        // so the plan's method, not the pass's, decides whether RUN_IN_BACKGROUND is ours to
-        // restore later. Recording the suspend's own `ignore` as the prior left every such
-        // app background-blocked after a thaw.
+        // so the plan's method decides, not the pass's.
         val plan = prefs.freezeMethodsNow()
-        deepFreeze.harden(
-            resolved.associate { (key, pair) -> key to pair.second },
-            skipBackground = resolved.filter { (key, pair) ->
-                pair.first == FreezeMethod.SUSPEND || plan[key] == FreezeMethod.SUSPEND
-            }.mapTo(mutableSetOf()) { it.first },
-        )
+        val hardening = resolved.filter { (key, pair) ->
+            pair.first == FreezeMethod.SUSPEND || plan[key] == FreezeMethod.SUSPEND
+        }.associate { (key, pair) -> key to pair.second }
+        deepFreeze.harden(hardening)
         val channels = prefs.freezeChannelsNow()
         fun allowed(method: FreezeMethod, executor: FreezeExecutor): Boolean =
             executor in FreezeRoute.executors(method, channels[method] ?: FreezeChannel.AUTO)
@@ -2520,9 +2517,6 @@ class FreezeManager(private val context: Context, private val prefs: Prefs) {
             .mapNotNull { (key, method) -> targetOf(key)?.let { key to (method to it) } }
         if (resolved.isEmpty()) return emptySet()
         val keys = resolved.mapTo(mutableSetOf()) { it.first }
-        // Network first: an app must never wake up offline. The app-ops go back after the
-        // lift, because the freeze method's own `allow` would overwrite an earlier restore.
-        deepFreeze.releaseNetwork(keys)
         var states = withContext(Dispatchers.IO) { FreezeSnapshot.read(context) }
         if (policy.active) {
             withContext(Dispatchers.IO) {
@@ -2583,17 +2577,9 @@ class FreezeManager(private val context: Context, private val prefs: Prefs) {
         }
         val failed = pending.mapTo(mutableSetOf()) { it.first }
         val done = resolved.map { it.first }.filterNot { it in failed }.toSet()
-        if (done.isNotEmpty()) deepFreeze.releaseOps(done)
-        // Still frozen: give back what the network release took away above.
-        if (failed.isNotEmpty()) {
-            deepFreeze.harden(
-                resolved.filter { it.first in failed }
-                    .associate { (key, pair) -> key to pair.second },
-                skipBackground = resolved.filter {
-                    it.first in failed && it.second.first == FreezeMethod.SUSPEND
-                }.mapTo(mutableSetOf()) { it.first },
-            )
-        }
+        // The app-ops go back after the lift, because the method's own `allow` would
+        // overwrite an earlier restore.
+        if (done.isNotEmpty()) deepFreeze.release(done)
         return done
     }
 

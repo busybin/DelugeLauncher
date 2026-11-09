@@ -1066,7 +1066,7 @@
     <string name="freeze_choose_default_body">لا توجد طريقة لهذا التطبيق بعد. اختر طريقة للتطبيقات الجديدة، ويمكن تغييرها لكل تطبيق لاحقًا.</string>
     <string name="freeze_choose_default_compare">قارن الطرق</string>
     <string name="freeze_search_clear">مسح</string>
-    <string name="deep_freeze_detail">يقطع الشبكة والعمل في الخلفية والإشعارات وأقفال الاستيقاظ والخدمات الأمامية.</string>
+    <string name="deep_freeze_detail">لل تطبيقات المعلّقة، احجب أيضًا العمل في الخلفية والإشعارات وأقفال الاستيقاظ والخدمات الأمامية. تبقى الشبكة مع جدار الحماية.</string>
     <string name="settings_dev_scale">مقياس الشاشة</string>
     <string name="settings_dev_scale_detail">داخل وضع المطور فقط. يحاكي شاشة أصغر أو أكبر؛ إيقافه يعيد الأصل.</string>
 </resources>

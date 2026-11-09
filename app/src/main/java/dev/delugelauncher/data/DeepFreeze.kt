@@ -7,26 +7,22 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /**
- * One thing deep freeze can take away from a frozen app.
+ * One thing deep freeze can take away from a suspended app.
  *
- * Every lever here is reversible and needs only a shell (Shizuku or root). The network one
- * is the exception in two ways: it needs Android 11, and the platform forgets it on reboot.
+ * Every lever here is an app-op and needs only a shell (Shizuku or root). Network is not one
+ * of them: the per-app firewall owns that rule, and two writers to one platform state only
+ * produced undo orders nobody could reason about.
  */
 enum class DeepFreezeLever(val op: String?, val minSdk: Int) {
-    NETWORK(op = null, minSdk = 30),
-    BACKGROUND("RUN_IN_BACKGROUND", 24),
     NOTIFICATIONS("POST_NOTIFICATION", 33),
     WAKE_LOCK("WAKE_LOCK", 23),
-    FOREGROUND("START_FOREGROUND", 28);
-
-    val isNetwork: Boolean get() = this == NETWORK
+    FOREGROUND("START_FOREGROUND", 28),
 }
 
 /** What deep freeze did to one row, enough to undo it exactly. */
 data class DeepFreezeRecord(
     val packageName: String,
     val userId: Int,
-    val network: Boolean,
     /** App-op to the mode it had before the first time this row was hardened. */
     val ops: Map<String, String>,
 )
@@ -47,19 +43,8 @@ object DeepFreezeCommands {
         val valid = targets.filter { FreezeCommands.isPackageName(it.packageName) }
         if (valid.isEmpty()) return ""
         return buildString {
-            if (valid.any { target ->
-                    target.userId == 0 && levers.any { it.isNetwork && apply(target, it) }
-                }
-            ) {
-                appendLine("cmd connectivity set-chain3-enabled true")
-            }
             valid.forEach { target ->
-                if (target.userId == 0 && levers.any { it.isNetwork && apply(target, it) }) {
-                    appendLine(
-                        "cmd connectivity set-package-networking-enabled false ${target.packageName}"
-                    )
-                }
-                levers.filterNot { it.isNetwork }.forEach { lever ->
+                levers.forEach { lever ->
                     val op = lever.op ?: return@forEach
                     if (apply(target, lever)) {
                         appendLine(
@@ -96,32 +81,17 @@ object DeepFreezeCommands {
         return found
     }
 
-    fun releaseScript(
-        records: Map<String, DeepFreezeRecord>,
-        network: Boolean,
-        ops: Boolean,
-    ): String = buildString {
+    fun releaseScript(records: Map<String, DeepFreezeRecord>): String = buildString {
         records.values.forEachIndexed { index, record ->
             if (!FreezeCommands.isPackageName(record.packageName)) return@forEachIndexed
             // The marker is what turns one failed command into one failed row instead of a
             // failed run: every other row in the same chunk still gets its undo.
             appendLine("echo $RECORD_MARK$index")
-            // The network rule is per package and cannot be scoped to a profile. Doing it for
-            // a work-profile copy would also cut the main-profile app off, and the main
-            // profile's undo would switch the work copy back on.
-            if (network && record.network && record.userId == 0) {
+            record.ops.forEach { (op, mode) ->
                 appendLine(
-                    "cmd connectivity set-package-networking-enabled true ${record.packageName}" +
-                        " || echo $FAIL_MARK"
+                    "cmd appops set --user ${record.userId} " +
+                        "${record.packageName} $op $mode || echo $FAIL_MARK"
                 )
-            }
-            if (ops) {
-                record.ops.forEach { (op, mode) ->
-                    appendLine(
-                        "cmd appops set --user ${record.userId} " +
-                            "${record.packageName} $op $mode || echo $FAIL_MARK"
-                    )
-                }
             }
         }
     }
@@ -179,7 +149,6 @@ object DeepFreezeJournal {
                     DeepFreezeRecord(
                         packageName = packageName,
                         userId = item.optInt("user", 0),
-                        network = item.optBoolean("net", false),
                         ops = ops,
                     ),
                 )
@@ -194,7 +163,6 @@ object DeepFreezeJournal {
             val item = JSONObject()
             item.put("pkg", record.packageName)
             item.put("user", record.userId)
-            item.put("net", record.network)
             val ops = JSONObject()
             record.ops.forEach { (op, mode) -> ops.put(op, mode) }
             item.put("ops", ops)
@@ -221,7 +189,7 @@ object DeepFreezeJournal {
         targets.forEach { (key, target) ->
             val old = next[key]
             val ops = old?.ops.orEmpty().toMutableMap()
-            levers.filterNot { it.isNetwork }.forEach { lever ->
+            levers.forEach { lever ->
                 if (!apply(key, lever)) return@forEach
                 val op = lever.op ?: return@forEach
                 ops[op] = ops[op] ?: priors[key to op] ?: "default"
@@ -229,8 +197,6 @@ object DeepFreezeJournal {
             next[key] = DeepFreezeRecord(
                 packageName = target.packageName,
                 userId = target.userId,
-                network = old?.network == true ||
-                    (target.userId == 0 && levers.any { it.isNetwork && apply(key, it) }),
                 ops = ops,
             )
         }
@@ -240,6 +206,11 @@ object DeepFreezeJournal {
 
 /**
  * The hardening layer behind the deep freeze switch.
+ *
+ * It only ever touches rows held by a suspend. Stop is a one-shot kill and the people who
+ * pick it want the app back on a tap; disable and hide already stop every component. Suspend
+ * is the one method that leaves a running process behind, so the app-ops go there and
+ * nowhere else.
  *
  * It is not stored in the freeze record: the platform state is what matters, and this class
  * only remembers what it has to put back. [harden] is idempotent; [release] is best effort and
@@ -256,28 +227,17 @@ class DeepFreeze(
 
     private fun levers(): List<DeepFreezeLever> = DeepFreezeCommands.levers(api)
 
-    /**
-     * The process that saw the last reboot is the only one that has to put the network rules
-     * back. App-ops survive a reboot; the connectivity rules do not.
-     */
-    @Volatile
-    private var networkReplayed = false
-
     suspend fun enabled(): Boolean = prefs.deepFreezeEnabledNow()
 
     /**
      * Adds every supported lever to [targets]; returns the number of rows written.
      *
-     * [skipBackground] names rows whose freeze method already sets `RUN_IN_BACKGROUND` (a
-     * suspend). Capturing that mode would record our own `ignore` as the user's prior and
-     * then put it back after a thaw, leaving an app that is no longer frozen with background
-     * still blocked; the lift's own `allow` is the right undo there.
+     * `RUN_IN_BACKGROUND` is not in the list: a suspend already restricts background work,
+     * and capturing that mode would record our own `ignore` as the user's prior, then put it
+     * back after a thaw and leave a released app still background-blocked.
      */
     suspend fun harden(
         targets: Map<String, FreezeTarget>,
-        skipBackground: Set<String> = emptySet(),
-        /** Re-send the network rule for rows already on record; only a reboot needs this. */
-        replayNetwork: Boolean = false,
         onProgress: ((Int, Int) -> Unit)? = null,
     ): DeepFreezeResult = withContext(Dispatchers.IO) {
         if (targets.isEmpty()) return@withContext DeepFreezeResult()
@@ -290,21 +250,13 @@ class DeepFreeze(
         for (chunk in targets.entries.chunked(CHUNK)) {
             val part = chunk.associate { it.key to it.value }
             // App-ops already on record are still in force: running them again was the bulk
-            // of a second Freeze all. The network rule is the one thing a reboot clears, so
-            // it is replayed once per process by sync().
-            val plan = part.mapValues { (key, target) ->
-                active.filter { lever ->
-                    when {
-                        lever.isNetwork -> target.userId == 0 &&
-                            (replayNetwork || journal[key]?.network != true)
-                        lever.op == BACKGROUND_OP && key in skipBackground -> false
-                        else -> journal[key]?.ops?.containsKey(lever.op!!) != true
-                    }
-                }
+            // of a second Freeze all.
+            val plan = part.mapValues { (key, _) ->
+                active.filter { lever -> journal[key]?.ops?.containsKey(lever.op!!) != true }
             }
             val probes = buildList {
                 part.forEach { (key, target) ->
-                    plan[key].orEmpty().filterNot { it.isNetwork }.forEach { lever ->
+                    plan[key].orEmpty().forEach { lever ->
                         val op = lever.op ?: return@forEach
                         add(DeepFreezeCommands.Probe(key, target.packageName, target.userId, op))
                     }
@@ -335,10 +287,6 @@ class DeepFreeze(
                 journal = DeepFreezeJournal.merge(journal, part, active, priors) { key, lever ->
                     lever in plan[key].orEmpty()
                 }
-                chunk.map { it.key }.filter { it in skipBackground }.forEach { key ->
-                    val record = journal[key] ?: return@forEach
-                    journal[key] = record.copy(ops = record.ops - BACKGROUND_OP)
-                }
                 // Written per chunk: a crash after the commands must not leave restrictions
                 // with no journal to undo them.
                 writeJournal(journal)
@@ -349,11 +297,9 @@ class DeepFreeze(
         DeepFreezeResult(done = total)
     }
 
-    /** Puts back the app-ops (and the network, when asked) for [keys]; empty means all rows. */
+    /** Puts back the app-ops for [keys]; empty means all rows. */
     suspend fun release(
         keys: Set<String> = emptySet(),
-        network: Boolean = true,
-        ops: Boolean = true,
         onProgress: ((Int, Int) -> Unit)? = null,
     ): DeepFreezeResult = withContext(Dispatchers.IO) {
         val journal = readJournal()
@@ -366,7 +312,7 @@ class DeepFreeze(
         val next = journal.toMutableMap()
         for (chunk in chosen.entries.chunked(CHUNK)) {
             val part = chunk.associate { it.key to it.value }
-            val script = DeepFreezeCommands.releaseScript(part, network, ops)
+            val script = DeepFreezeCommands.releaseScript(part)
             val failed = if (script.isBlank()) {
                 emptySet()
             } else {
@@ -386,13 +332,7 @@ class DeepFreeze(
                     return@forEachIndexed
                 }
                 doneCount++
-                val keepNetwork = record.network && !network
-                val keepOps = if (ops) emptyMap() else record.ops
-                if (!keepNetwork && keepOps.isEmpty()) {
-                    next.remove(key)
-                } else {
-                    next[key] = record.copy(network = keepNetwork, ops = keepOps)
-                }
+                next.remove(key)
             }
             writeJournal(next)
             processed += chunk.size
@@ -401,27 +341,21 @@ class DeepFreeze(
         DeepFreezeResult(done = doneCount, failed = failedCount)
     }
 
-    /** The network half, run before a thaw so the app never wakes up offline. */
-    suspend fun releaseNetwork(keys: Set<String>): DeepFreezeResult =
-        release(keys, network = true, ops = false)
-
-    /** The app-op half, run after a thaw so the method's own `allow` cannot overwrite it. */
-    suspend fun releaseOps(keys: Set<String>): DeepFreezeResult =
-        release(keys, network = false, ops = true)
-
     /**
      * Makes the journal match [applied] and the switch.
      *
-     * Off means everything goes back; on means every applied row is hardened, including rows
-     * that were frozen before the switch was turned on. Rows no longer applied lose their
-     * hardening. A missing channel leaves the journal alone for the next attempt.
+     * Only rows held by a suspend are hardened; everything else in the journal goes back.
+     * Off means all of them go back. A missing channel leaves the journal alone for the next
+     * attempt.
      */
     suspend fun sync(
         applied: Set<String>,
         onProgress: ((Int, Int) -> Unit)? = null,
     ): DeepFreezeResult {
         val journal = readJournal()
-        val desired = if (prefs.deepFreezeEnabledNow()) applied else emptySet()
+        val methods = prefs.freezeMethodsNow()
+        val suspended = applied.filter { methods[it] == FreezeMethod.SUSPEND }.toSet()
+        val desired = if (prefs.deepFreezeEnabledNow()) suspended else emptySet()
         val extra = journal.keys - desired
         var done = 0
         var failed = 0
@@ -430,25 +364,11 @@ class DeepFreeze(
             done += result.done
             if (result.noAccess) failed += extra.size
         }
-        if (desired.isNotEmpty() && prefs.deepFreezeEnabledNow()) {
-            val methods = prefs.freezeMethodsNow()
+        if (desired.isNotEmpty()) {
             val targets = desired.mapNotNull { key -> targetOf(key)?.let { key to it } }.toMap()
-            val suspended = targets.keys.filter { methods[it] == FreezeMethod.SUSPEND }.toSet()
-            val result = harden(
-                targets,
-                skipBackground = suspended,
-                replayNetwork = !networkReplayed,
-                onProgress = onProgress,
-            )
+            val result = harden(targets, onProgress = onProgress)
             done += result.done
-            if (result.noAccess) {
-                failed += targets.size
-            } else {
-                networkReplayed = true
-            }
-        } else {
-            // Nothing is meant to be hardened, so there is no network rule left to replay.
-            networkReplayed = true
+            if (result.noAccess) failed += targets.size
         }
         return DeepFreezeResult(done = done, failed = failed)
     }
@@ -463,8 +383,6 @@ class DeepFreeze(
     }
 
     private companion object {
-        const val BACKGROUND_OP = "RUN_IN_BACKGROUND"
-
         /** Rows per shell round trip: large enough that a whole list is a few calls, not forty. */
         const val CHUNK = 64
     }

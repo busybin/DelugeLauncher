@@ -1042,7 +1042,7 @@
     <string name="freeze_choose_default_body">Cette app n\'a pas encore de méthode. Choisissez celle des nouvelles apps ; modifiable ensuite par app.</string>
     <string name="freeze_choose_default_compare">Comparer les méthodes</string>
     <string name="freeze_search_clear">Effacer</string>
-    <string name="deep_freeze_detail">Coupe réseau, arrière-plan, notifications, wake locks et services de premier plan.</string>
+    <string name="deep_freeze_detail">Pour les apps suspendues, bloque aussi l\'arrière-plan, les notifications, les wake locks et les services de premier plan. Le réseau reste au pare-feu.</string>
     <string name="settings_dev_scale">Échelle de l\'écran</string>
     <string name="settings_dev_scale_detail">Uniquement en mode développeur. Simule un écran plus petit ou plus grand ; la désactivation restaure l\'original.</string>
 </resources>

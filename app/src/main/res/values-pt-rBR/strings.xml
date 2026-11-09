@@ -1042,7 +1042,7 @@
     <string name="freeze_choose_default_body">Este app ainda não tem método. Escolha o que os novos apps usarão; dá para mudar por app depois.</string>
     <string name="freeze_choose_default_compare">Comparar métodos</string>
     <string name="freeze_search_clear">Limpar</string>
-    <string name="deep_freeze_detail">Corta rede, segundo plano, notificações, wake locks e serviços em primeiro plano.</string>
+    <string name="deep_freeze_detail">Em apps suspensos, bloqueia também segundo plano, notificações, wake locks e serviços em primeiro plano. A rede fica com o firewall.</string>
     <string name="settings_dev_scale">Escala da tela</string>
     <string name="settings_dev_scale_detail">Somente no modo desenvolvedor. Simula uma tela menor ou maior; desligar restaura.</string>
 </resources>

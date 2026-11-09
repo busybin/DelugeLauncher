@@ -41,8 +41,8 @@ data class NetworkPolicy(
     val allowed: Set<String> = emptySet(),
     /** A newly installed app joins the list while the firewall is on. */
     val blockNewApps: Boolean = false,
-    /** A row marked permanent is cut off when it is frozen. */
-    val blockPermanentFreezes: Boolean = false,
+    /** A frozen row is cut off while it is frozen, whatever method holds it. */
+    val blockFrozenApps: Boolean = false,
 ) {
     /** Whether this package should be offline under this policy, protected rows aside. */
     fun wantsBlocked(packageName: String): Boolean = when (mode) {
@@ -292,7 +292,7 @@ class NetworkManager(
 
     suspend fun sync(): NetworkResult = gate.withLock { syncLocked() }
 
-    /** Lifts every rule this app owns, including pending ones; deep freeze keeps its own. */
+    /** Lifts every rule this app owns, including the pending ones. */
     suspend fun restoreAll(): NetworkResult = gate.withLock {
         prefs.setNetworkMode(NetworkMode.OFF)
         restoreAllLocked()
@@ -303,11 +303,8 @@ class NetworkManager(
         val policy = prefs.networkPolicyNow()
         if (!policy.mode.enabled) return restoreAllLocked()
         val desired = desiredFor(policy)
-        val owned = prefs.networkAppliedNow() + prefs.networkPendingNow() + prefs.networkUnknownNow()
-        // Rows deep freeze hardened on its own are not ours to write or lift.
-        val foreign = deepFreezeOwned()
-        val ours = owned - foreign
-        val toBlock = desired - foreign - ours
+        val ours = prefs.networkAppliedNow() + prefs.networkPendingNow() + prefs.networkUnknownNow()
+        val toBlock = desired - ours
         val toRestore = ours - desired
         var result = NetworkResult()
         if (toRestore.isNotEmpty()) result = merge(result, restoreLocked(toRestore.toList()))
@@ -318,11 +315,9 @@ class NetworkManager(
 
     private suspend fun restoreAllLocked(): NetworkResult {
         if (!supported()) return NetworkResult(noAccess = true)
-        val owned = prefs.networkAppliedNow() + prefs.networkPendingNow() + prefs.networkUnknownNow()
-        val deepFreeze = deepFreezeOwned()
-        val ours = owned - deepFreeze
+        val ours = prefs.networkAppliedNow() + prefs.networkPendingNow() + prefs.networkUnknownNow()
         val result = if (ours.isEmpty()) NetworkResult() else restoreLocked(ours.toList())
-        if (result.pending == 0 && result.unknown == 0 && deepFreeze.isEmpty()) {
+        if (result.pending == 0 && result.unknown == 0) {
             // Nothing is left for chain3 to guard. Turning it off is what makes a device that
             // no longer uses this feature look untouched.
             shell.runCapture(NetworkCommands.setChain(false), TIMEOUT)
@@ -396,20 +391,12 @@ class NetworkManager(
             NetworkMode.BLACKLIST -> policy.blocked
             NetworkMode.WHITELIST -> installedPackages() - policy.allowed
         }
-        val permanent = if (policy.blockPermanentFreezes) {
-            prefs.freezePermanentNow().map(FreezeTargetKey::packageName).toSet()
+        val frozen = if (policy.blockFrozenApps) {
+            prefs.freezeAppliedNow().map(FreezeTargetKey::packageName).toSet()
         } else {
             emptySet()
         }
-        return (base + permanent).filterNot(::isProtected).toSet()
-    }
-
-    private suspend fun deepFreezeOwned(): Set<String> {
-        if (!prefs.deepFreezeEnabledNow()) return emptySet()
-        return DeepFreezeJournal.decode(prefs.deepFreezeJournalNow()).values
-            .filter { it.network && it.userId == 0 }
-            .map { it.packageName }
-            .toSet()
+        return (base + frozen).filterNot(::isProtected).toSet()
     }
 
     private fun isProtected(packageName: String): Boolean =
