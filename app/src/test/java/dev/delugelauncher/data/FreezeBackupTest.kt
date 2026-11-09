@@ -31,6 +31,7 @@ class FreezeBackupTest {
                 "shortcut:com.example.notes/pin|u10",
                 "private:space",
             ),
+            permanent = setOf("com.example.chat|u10"),
         )
 
         val decoded = FreezeBackup.decode(FreezeBackup.encode(snapshot))!!
@@ -42,7 +43,7 @@ class FreezeBackupTest {
     fun `another version or junk is refused`() {
         assertNull(FreezeBackup.decode(""))
         assertNull(FreezeBackup.decode("not json"))
-        assertNull(FreezeBackup.decode("""{"version":2}"""))
+        assertNull(FreezeBackup.decode("""{"version":3}"""))
     }
 
     @Test

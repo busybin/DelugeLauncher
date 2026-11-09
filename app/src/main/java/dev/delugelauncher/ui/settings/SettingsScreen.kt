@@ -57,6 +57,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -84,8 +85,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -130,6 +135,9 @@ import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 import dev.delugelauncher.BuildConfig
 import dev.delugelauncher.data.AppFont
+import dev.delugelauncher.data.DevScale
+import dev.delugelauncher.data.MAX_DEV_SCALE
+import dev.delugelauncher.data.MIN_DEV_SCALE
 import dev.delugelauncher.data.AppInfo
 import dev.delugelauncher.data.AzStripSide
 import dev.delugelauncher.data.AzStripVisibility
@@ -183,6 +191,9 @@ class SettingsScreenModel(
     val showFavoriteLabels: Boolean,
     val screenshotMode: Boolean,
     val onSetScreenshotMode: (Boolean) -> Unit,
+    /** Developer mode's fake screen density, in percent; 100 is the device as it is. */
+    val devScalePercent: Int,
+    val onSetDevScalePercent: (Int) -> Unit,
     val textColorMode: TextColorMode,
     val textColorCustom: Int,
     val dimColor: Int,
@@ -372,8 +383,6 @@ class SettingsScreenModel(
     /** Whether the access probe has answered yet; until then the rows say "checking". */
     val freezeAccessChecked: Boolean,
     val onOpenFreezeApps: () -> Unit,
-    /** Turning this off unfreezes and empties the list; the manager refuses a half-finished job. */
-    val onSetFreezeEnabled: (Boolean) -> Unit,
     /** Whether scripts and links may drive the freeze list. Off unless switched on here. */
     val externalControlEnabled: Boolean,
     val onSetExternalControl: (Boolean) -> Unit,
@@ -518,9 +527,6 @@ fun SettingsScreen(model: SettingsScreenModel) {
         crashText = withContext(Dispatchers.IO) { CrashLog.read(context) }
     }
     var crashCleared by remember { mutableStateOf(false) }
-    // Turning the freeze feature off is a one-way cleanup: every frozen app is lifted and the
-    // list is emptied, so it gets a confirmation rather than a switch that just flips.
-    var disablingFreeze by remember { mutableStateOf(false) }
     var tokenDialog by remember { mutableStateOf(false) }
     var appLockDialog by remember { mutableStateOf(false) }
     var statusBarDialog by remember { mutableStateOf(false) }
@@ -1316,7 +1322,7 @@ fun SettingsScreen(model: SettingsScreenModel) {
             )
         },
         // Beside hiding, which is the launcher's own idea of hidden; this one is the system's.
-        // The master switch stays visible when off, since it is the only way back on.
+        // The page is always reachable: its own switch is what turns the feature on and off.
         SettingsEntry(
             SettingsSection.FREEZE, stringResource(R.string.settings_access),
             "root shizuku permission access setup wireless debugging",
@@ -1333,26 +1339,13 @@ fun SettingsScreen(model: SettingsScreenModel) {
             )
         },
         SettingsEntry(
-            SettingsSection.FREEZE, stringResource(R.string.settings_freeze_enable),
-            "freeze frozen disable hide suspend stop root shizuku enable feature",
-        ) {
-            SwitchRowWithDetail(
-                label = stringResource(R.string.settings_freeze_enable),
-                detail = stringResource(R.string.settings_freeze_enable_detail),
-                checked = freezeEnabled,
-                onCheckedChange = { enabled ->
-                    if (enabled) onSetFreezeEnabled(true) else disablingFreeze = true
-                },
-                leading = DelugeIcons.Freeze,
-            )
-        },
-        SettingsEntry(
             SettingsSection.FREEZE, stringResource(R.string.settings_freeze_apps),
-            "freeze frozen disable hide suspend stop root shizuku", visible = freezeEnabled,
+            "freeze frozen disable hide suspend stop root shizuku",
         ) {
             BackupRow(
                 label = stringResource(R.string.settings_freeze_apps),
                 detail = when {
+                    !freezeEnabled -> stringResource(R.string.settings_freeze_off_detail)
                     !freezeAccessChecked -> stringResource(R.string.settings_access_checking)
                     !freezeHasAccess -> stringResource(R.string.settings_freeze_needs_access)
                     frozenCount == 0 -> stringResource(R.string.settings_freeze_none)
@@ -1458,6 +1451,14 @@ fun SettingsScreen(model: SettingsScreenModel) {
                 detail = stringResource(R.string.settings_developer_mode_detail),
                 checked = screenshotMode, onCheckedChange = onSetScreenshotMode,
             )
+        },
+        // Only inside developer mode, and only until it is switched off: the row is a lens on
+        // a screen size this phone does not have, not a preference worth keeping.
+        SettingsEntry(
+            SettingsSection.ABOUT, stringResource(R.string.settings_dev_scale),
+            "developer scale density dpi screen size phone", visible = developerUnlocked && screenshotMode,
+        ) {
+            DevScaleRow(percent = devScalePercent, onSet = onSetDevScalePercent)
         },
         SettingsEntry(SettingsSection.ABOUT, stringResource(R.string.settings_changelog), "changelog whats new release notes version history") {
             QuickLaunchRow(
@@ -1927,26 +1928,6 @@ fun SettingsScreen(model: SettingsScreenModel) {
         )
     }
 
-    if (disablingFreeze) {
-        AlertDialog(
-            onDismissRequest = { disablingFreeze = false },
-            title = { Text(stringResource(R.string.freeze_disable_title)) },
-            text = { Text(stringResource(R.string.freeze_disable_body)) },
-            confirmButton = {
-                TextButton(onClick = {
-                    disablingFreeze = false
-                    onSetFreezeEnabled(false)
-                }) {
-                    Text(stringResource(R.string.freeze_disable_confirm))
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { disablingFreeze = false }) {
-                    Text(stringResource(R.string.action_cancel))
-                }
-            },
-        )
-    }
     }
 }
 
@@ -2014,7 +1995,7 @@ private fun sectionColors(card: SettingsCard): Pair<Color, Color> {
             colors.primaryContainer to colors.onPrimaryContainer
         SettingsCard.HOME, SettingsCard.GESTURES, SettingsCard.NOTIFICATIONS ->
             colors.primaryContainer.copy(alpha = 0.72f) to colors.onPrimaryContainer
-        SettingsCard.APP_LIST, SettingsCard.STRIP, SettingsCard.SYSTEM ->
+        SettingsCard.APP_LIST, SettingsCard.STRIP, SettingsCard.SYSTEM, SettingsCard.FREEZE ->
             colors.surfaceContainerHighest to colors.onSurfaceVariant
     }
 }
@@ -2139,6 +2120,96 @@ private fun SwitchRowWithDetail(
         )
     }
 }
+
+/**
+ * The fake screen density, with a pinch on the value and a few named sizes to land on.
+ *
+ * The pinch is the point: pretending to be a smaller or larger phone is a judgement made by
+ * looking, and a slider makes each guess a drag. The presets are the same judgement for the
+ * cases worth naming, so a 6.7" phone can be checked without hunting for a number.
+ */
+@Composable
+private fun DevScaleRow(percent: Int, onSet: (Int) -> Unit) {
+    Column(
+        Modifier
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            // Two fingers anywhere on the row: pinching out reads as a smaller screen, which
+            // is the same direction as dragging the slider right.
+            .pinchToScale { factor ->
+                onSet(DevScale.clamped((percent * factor).roundToInt()))
+            },
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(stringResource(R.string.settings_dev_scale), style = MaterialTheme.typography.bodyLarge)
+            Text("$percent%", style = MaterialTheme.typography.bodyMedium)
+        }
+        Slider(
+            value = percent.toFloat(),
+            onValueChange = { onSet(DevScale.clamped(it.roundToInt())) },
+            valueRange = MIN_DEV_SCALE.toFloat()..MAX_DEV_SCALE.toFloat(),
+            steps = (MAX_DEV_SCALE - MIN_DEV_SCALE) / 5 - 1,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("dev-scale-slider"),
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(top = 4.dp),
+        ) {
+            DEV_SCALE_PRESETS.forEach { (label, value) ->
+                FilterChip(
+                    selected = percent == value,
+                    onClick = { onSet(value) },
+                    label = { Text(label) },
+                )
+            }
+        }
+        Text(
+            text = stringResource(R.string.settings_dev_scale_detail),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.62f),
+            modifier = Modifier.padding(top = 6.dp),
+        )
+    }
+}
+
+/**
+ * Hands back one total pinch factor when the fingers lift.
+ *
+ * Single-pointer gestures are left alone: this row sits in a scrolling list, and a detector
+ * that claimed one finger would take the scroll with it.
+ */
+private fun Modifier.pinchToScale(onScale: (Float) -> Unit): Modifier = pointerInput(Unit) {
+    awaitEachGesture {
+        var total = 1f
+        while (true) {
+            val event = awaitPointerEvent()
+            if (event.changes.count { it.pressed } >= 2) {
+                total *= event.calculateZoom()
+                event.changes.forEach { it.consume() }
+            }
+            if (event.changes.none { it.pressed }) break
+        }
+        if (total != 1f) onScale(total)
+    }
+}
+
+/**
+ * Named screen sizes, as percentages of this phone's own density.
+ *
+ * A bigger screen holds more dp, so it needs a *lower* density: the tablet preset is the
+ * smallest number here, not the largest.
+ */
+private val DEV_SCALE_PRESETS = listOf(
+    "5.0\"" to 122,
+    "6.1\"" to 100,
+    "6.7\"" to 88,
+    "Tablet" to 70,
+)
 
 /** Slider plus a pair of steppers, since dragging to an exact value is fiddly. */
 /** Shared with the clock widget's own settings, so a size is set the same way everywhere. */
@@ -2578,6 +2649,9 @@ private enum class SettingsCard(@StringRes val labelRes: Int, val icon: ImageVec
     GESTURES(R.string.settings_section_gestures, Icons.Filled.Build),
     NOTIFICATIONS(R.string.settings_section_notifications, Icons.Filled.Notifications),
     APPS(R.string.settings_section_apps_privacy, DelugeIcons.Checklist),
+    // Freezing is its own destination: it is the one card that changes what the device does
+    // to other apps, and it used to sit two taps deep inside Apps & privacy.
+    FREEZE(R.string.settings_group_freezing, DelugeIcons.Freeze),
     SYSTEM(R.string.settings_section_system, Icons.Filled.Settings),
 }
 
@@ -2613,7 +2687,7 @@ private enum class SettingsSection(
     PANEL(R.string.settings_group_panel, Icons.Filled.Notifications, SettingsCard.NOTIFICATIONS),
     APPS(R.string.settings_section_apps, DelugeIcons.Checklist, SettingsCard.APPS),
     PROTECTION(R.string.settings_group_protection, Icons.Filled.Lock, SettingsCard.APPS),
-    FREEZE(R.string.settings_group_freezing, DelugeIcons.Freeze, SettingsCard.APPS),
+    FREEZE(R.string.settings_group_freezing, DelugeIcons.Freeze, SettingsCard.FREEZE),
     BACKUP(R.string.settings_section_backup, Icons.Filled.Refresh, SettingsCard.SYSTEM),
     UPDATES(R.string.settings_group_updates, Icons.Filled.Refresh, SettingsCard.SYSTEM),
     ABOUT(R.string.settings_section_about, Icons.Filled.Info, SettingsCard.SYSTEM),

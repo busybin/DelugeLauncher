@@ -337,7 +337,7 @@ private suspend fun applyRulesOnceLocked(app: DelugeApp, source: String): Freeze
     val frozen = mutableSetOf<String>()
     val thawed = mutableSetOf<String>()
     for (key in decision.wake) {
-        if (app.freezeManager.unfreezeKey(key) == FreezeOutcome.DONE) thawed += key
+        if (app.freezeManager.unfreezeKey(key, keepPermanent = true) == FreezeOutcome.DONE) thawed += key
     }
     val foreground = if (decision.sleep.isNotEmpty()) app.freezeManager.foregroundPackage() else null
     for (key in decision.sleep) {

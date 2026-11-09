@@ -29,7 +29,6 @@ import dev.delugelauncher.R
 import dev.delugelauncher.data.AppInfo
 import dev.delugelauncher.data.EntryKind
 import dev.delugelauncher.data.FreezeMethod
-import dev.delugelauncher.ui.settings.methodName
 
 /**
  * The four things a row can ask of the freeze list.
@@ -155,7 +154,7 @@ fun FreezeMethodDialog(
                         Text(
                             stringResource(
                                 R.string.freeze_method_count,
-                                methodName(method),
+                                stringResource(freezeMethodName(method)),
                                 counts[method] ?: 0,
                             ),
                             style = MaterialTheme.typography.bodyMedium,

@@ -123,35 +123,35 @@ class FreezeSelectionTest {
     }
 
     @Test
-    fun `a pinned app is never lifted by a bulk lift`() {
+    fun `a permanent app is never lifted by a bulk lift`() {
         // Everything is genuinely held, so nothing here is dropped for being stale; the only
-        // reason any of these is left alone is the pin.
+        // reason any of these is left alone is the permanent flag.
         val targets = FreezeSelection.toLift(
             plan.keys,
             plan.keys,
             plan,
-            pinned = setOf("com.example.disabled", "com.example.stopped"),
+            permanent = setOf("com.example.disabled", "com.example.stopped"),
             isFrozen = { true },
         )
         assertEquals(listOf("com.example.suspended", "com.example.loose"), targets)
     }
 
     @Test
-    fun `a pin on a HIDE record still blocks the lift`() {
+    fun `a permanent HIDE record still blocks the lift`() {
         // HIDE is the one record that would otherwise be lifted on the record alone.
         val hidePlan = mapOf("com.example.hidden" to FreezeMethod.HIDE)
         val targets = FreezeSelection.toLift(
             hidePlan.keys,
             hidePlan.keys,
             hidePlan,
-            pinned = hidePlan.keys,
+            permanent = hidePlan.keys,
             isFrozen = { false },
         )
         assertEquals(emptyList<String>(), targets)
     }
 
     @Test
-    fun `no pin means the bulk lift is unchanged`() {
+    fun `no permanent flag means the bulk lift is unchanged`() {
         val targets = FreezeSelection.toLift(
             plan.keys,
             plan.keys,

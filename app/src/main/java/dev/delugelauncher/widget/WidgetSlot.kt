@@ -451,58 +451,74 @@ internal fun WidgetPage(
 
     // A real long-press (finger held still) opens the edit menu; an ordinary tap or drag
     // still reaches the widget's own view untouched — see LongPressFrameLayout.
-    AndroidView(
+    //
+    // The press on the widget's own background is handled here rather than by that layout:
+    // a widget that has nothing under the finger to touch hands the gesture to the home
+    // screen, which is what lets the list scroll from on top of a clock. Only a widget
+    // whose own views claim the press keeps it, and then this detector never starts.
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .onSizeChanged { size ->
-                slotSizeDp = with(density) { size.width.toDp().value.toInt() to size.height.toDp().value.toInt() }
+            .pointerInput(widgetId, frozen) {
+                detectTapGestures(
+                    onTap = { if (frozen) lift(open = true) },
+                    onLongPress = { at -> onPressAndHold(at.x, at.y) },
+                )
             },
-        factory = { ctx ->
-            // A widget draws with code from the app that provides it, and one that throws on
-            // the way up would otherwise take the launcher down with it — leaving a home
-            // screen that crashes on sight and no obvious way back. An empty slot is a poor
-            // widget but it is still a home screen.
-            // createView already binds the id to the view; calling setAppWidget after it is
-            // not a second helping of the same thing — see the update block.
-            val hostView = runCatching {
-                app.widgetHost.createView(ctx, widgetId, providerInfo)
-            }.getOrNull()
-            LongPressFrameLayout(ctx).apply {
-                hostView?.let { addView(it) }
-                onLongPress = { x, y -> onPressAndHold(x, y) }
-                isFrozen = { frozen }
-                onFrozenTap = { lift(open = true) }
-            }
-        },
-        update = { container ->
-            val hostView = container.getChildAt(0) as? AppWidgetHostView
-            // Deliberately not calling setAppWidget here any more, and this is the whole of
-            // issue #80. It does not merely restate which widget this is: it resets the view
-            // to the provider's initial layout, throwing away whatever the widget has since
-            // drawn. A widget whose content arrives on its own schedule — a calendar agenda
-            // and anything else backed by a collection — was being wiped back to its loading
-            // state on every recomposition, and settled on "Can't show content" because it
-            // never got to finish. A widget that draws once from a plain RemoteViews survived
-            // it, which is why some worked and some did not.
-            //
-            // Widgets lay themselves out for the size they were *told*, not the size of the
-            // view; without this they render for some other size and get clipped.
-            //
-            // Pass the widget's existing options rather than an empty Bundle — a blank one
-            // replaces them outright, dropping the size hints (and on Android 12+ the size
-            // list) that responsive widgets pick their layout from, which is how a widget
-            // ends up drawing half its text. Only report real changes, since this ran on
-            // every recomposition.
-            val (wDp, hDp) = slotSizeDp
-            if (hostView != null && wDp > 0 && hDp > 0 && slotSizeDp != reportedSizeDp) {
-                reportedSizeDp = slotSizeDp
-                val options = runCatching { appWidgetManager.getAppWidgetOptions(widgetId) }
-                    .getOrNull() ?: Bundle()
-                hostView.updateAppWidgetSize(options, wDp, hDp, wDp, hDp)
-            }
-            container.onLongPress = { x, y -> onPressAndHold(x, y) }
-            container.isFrozen = { frozen }
-            container.onFrozenTap = { lift(open = true) }
-        },
-    )
+    ) {
+        AndroidView(
+            modifier = Modifier
+                .fillMaxSize()
+                .onSizeChanged { size ->
+                    slotSizeDp = with(density) { size.width.toDp().value.toInt() to size.height.toDp().value.toInt() }
+                },
+            factory = { ctx ->
+                // A widget draws with code from the app that provides it, and one that throws on
+                // the way up would otherwise take the launcher down with it — leaving a home
+                // screen that crashes on sight and no obvious way back. An empty slot is a poor
+                // widget but it is still a home screen.
+                // createView already binds the id to the view; calling setAppWidget after it is
+                // not a second helping of the same thing — see the update block.
+                val hostView = runCatching {
+                    app.widgetHost.createView(ctx, widgetId, providerInfo)
+                }.getOrNull()
+                LongPressFrameLayout(ctx).apply {
+                    hostView?.let { addView(it) }
+                    onLongPress = { x, y -> onPressAndHold(x, y) }
+                    isFrozen = { frozen }
+                    onFrozenTap = { lift(open = true) }
+                }
+            },
+            update = { container ->
+                val hostView = container.getChildAt(0) as? AppWidgetHostView
+                // Deliberately not calling setAppWidget here any more, and this is the whole of
+                // issue #80. It does not merely restate which widget this is: it resets the view
+                // to the provider's initial layout, throwing away whatever the widget has since
+                // drawn. A widget whose content arrives on its own schedule — a calendar agenda
+                // and anything else backed by a collection — was being wiped back to its loading
+                // state on every recomposition, and settled on "Can't show content" because it
+                // never got to finish. A widget that draws once from a plain RemoteViews survived
+                // it, which is why some worked and some did not.
+                //
+                // Widgets lay themselves out for the size they were *told*, not the size of the
+                // view; without this they render for some other size and get clipped.
+                //
+                // Pass the widget's existing options rather than an empty Bundle — a blank one
+                // replaces them outright, dropping the size hints (and on Android 12+ the size
+                // list) that responsive widgets pick their layout from, which is how a widget
+                // ends up drawing half its text. Only report real changes, since this ran on
+                // every recomposition.
+                val (wDp, hDp) = slotSizeDp
+                if (hostView != null && wDp > 0 && hDp > 0 && slotSizeDp != reportedSizeDp) {
+                    reportedSizeDp = slotSizeDp
+                    val options = runCatching { appWidgetManager.getAppWidgetOptions(widgetId) }
+                        .getOrNull() ?: Bundle()
+                    hostView.updateAppWidgetSize(options, wDp, hDp, wDp, hDp)
+                }
+                container.onLongPress = { x, y -> onPressAndHold(x, y) }
+                container.isFrozen = { frozen }
+                container.onFrozenTap = { lift(open = true) }
+            },
+        )
+    }
 }

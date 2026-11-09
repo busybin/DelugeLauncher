@@ -172,12 +172,13 @@ fun Modifier.swipeForShortcuts(
             var claimed = false
             var fired = false
             while (true) {
+                // Consumption is deliberately not a reason to give up: the row's own tap
+                // detector consumes the press while it waits, and a long press keeps
+                // consuming, so bailing here made a swipe that started on the icon or name
+                // depend on the tap handler losing the race. Direction decides instead.
                 val event = awaitPointerEvent()
                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
                 if (!change.pressed) break
-                // The list is already scrolling it: bow out without touching
-                // anything, so the rest of the gesture stays smooth.
-                if (change.isConsumed) break
                 val dx = change.position.x - change.previousPosition.x
                 val dy = change.position.y - change.previousPosition.y
                 if (!claimed) {

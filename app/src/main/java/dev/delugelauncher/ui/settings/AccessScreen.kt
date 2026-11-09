@@ -77,12 +77,6 @@ fun AccessScreen(
     onOpenShizuku: () -> Unit,
     onGetShizuku: () -> Unit,
     onRemoveDeviceOwner: () -> Unit,
-    /** Asks Dhizuku for permission and the package-access scope it needs. */
-    onGrantDhizuku: () -> Unit,
-    /** Permission is there; this only takes the package-access scope. */
-    onEnableDhizuku: () -> Unit,
-    onOpenDhizuku: () -> Unit,
-    onGetDhizuku: () -> Unit,
     onBack: () -> Unit,
 ) {
     val surface = MaterialTheme.colorScheme.surface
@@ -133,8 +127,6 @@ fun AccessScreen(
                                     !known -> R.string.access_state_checking
                                     status.access == FreezeAccess.DEVICE_OWNER ->
                                         R.string.access_state_owner
-                                    status.access == FreezeAccess.DHIZUKU ->
-                                        R.string.access_state_dhizuku
                                     status.access == FreezeAccess.ROOT -> R.string.access_state_root
                                     status.access == FreezeAccess.SHIZUKU -> R.string.access_state_shizuku
                                     else -> R.string.access_state_none
@@ -235,7 +227,7 @@ fun AccessScreen(
                         )
                     }
                     if (known && !status.shizukuAuthorized) {
-                        Divider()
+                        SectionDivider()
                         ListSectionLabel(stringResource(R.string.access_steps_title))
                         Step(stringResource(R.string.access_step_1))
                         Step(stringResource(R.string.access_step_2))
@@ -251,72 +243,6 @@ fun AccessScreen(
                                     else R.string.access_get_shizuku
                                 )
                             )
-                        }
-                    }
-                }
-            }
-            item(key = "dhizuku") {
-                ChannelCard(
-                    title = stringResource(R.string.access_dhizuku),
-                    summary = dhizukuSummary(status),
-                    active = status.dhizukuDelegated,
-                ) {
-                    StatusRow(
-                        stringResource(R.string.access_shizuku_installed),
-                        status.dhizukuInstalled,
-                        known,
-                    )
-                    StatusRow(
-                        stringResource(R.string.access_dhizuku_permission),
-                        status.dhizukuPermission,
-                        known,
-                    )
-                    StatusRow(
-                        stringResource(R.string.access_dhizuku_scope),
-                        status.dhizukuDelegated,
-                        known,
-                    )
-                    Text(
-                        stringResource(R.string.access_dhizuku_body),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f),
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
-                    if (known && !status.dhizukuDelegated) {
-                        Divider()
-                        ListSectionLabel(stringResource(R.string.access_dhizuku_setup))
-                        Step(stringResource(R.string.access_dhizuku_step_1))
-                        Step(stringResource(R.string.access_dhizuku_step_2))
-                        Step(stringResource(R.string.access_dhizuku_step_3))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            TextButton(
-                                onClick = when {
-                                    !status.dhizukuInstalled -> onGetDhizuku
-                                    !status.dhizukuPermission -> onGrantDhizuku
-                                    else -> onEnableDhizuku
-                                },
-                                modifier = Modifier.padding(horizontal = 4.dp),
-                            ) {
-                                Text(
-                                    stringResource(
-                                        when {
-                                            !status.dhizukuInstalled ->
-                                                R.string.access_get_dhizuku
-                                            !status.dhizukuPermission ->
-                                                R.string.access_dhizuku_grant
-                                            else -> R.string.access_dhizuku_scope_action
-                                        }
-                                    )
-                                )
-                            }
-                            if (status.dhizukuInstalled) {
-                                TextButton(
-                                    onClick = onOpenDhizuku,
-                                    modifier = Modifier.padding(horizontal = 4.dp),
-                                ) {
-                                    Text(stringResource(R.string.access_open_dhizuku))
-                                }
-                            }
                         }
                     }
                 }
@@ -357,7 +283,7 @@ fun AccessScreen(
                             modifier = Modifier.padding(top = 4.dp),
                         )
                     } else if (known) {
-                        Divider()
+                        SectionDivider()
                         ListSectionLabel(stringResource(R.string.access_owner_setup))
                         Step(stringResource(R.string.access_owner_step_1))
                         Step(stringResource(R.string.access_owner_step_2))
@@ -425,84 +351,14 @@ fun AccessScreen(
     }
 }
 
-/** One channel, folded to its name and state until the details are asked for. */
-@Composable
-private fun ChannelCard(
-    title: String,
-    summary: String,
-    active: Boolean,
-    /** Shown under the header, always: a way out must not hide behind a tap. */
-    action: (@Composable () -> Unit)? = null,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    var expanded by rememberSaveable { mutableStateOf(false) }
-    val positive = if (isSystemInDarkTheme()) Color(0xFF66BB6A) else Color(0xFF2E7D32)
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-        shape = MaterialTheme.shapes.medium,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
-    ) {
-        Column {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { expanded = !expanded }
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    Modifier
-                        .size(8.dp)
-                        .background(
-                            if (active) positive else MaterialTheme.colorScheme.outlineVariant,
-                            CircleShape,
-                        ),
-                )
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(title, style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        summary,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
-                        modifier = Modifier.padding(top = 2.dp),
-                    )
-                }
-                Icon(
-                    Icons.Filled.KeyboardArrowDown,
-                    contentDescription = stringResource(
-                        if (expanded) R.string.access_collapse else R.string.access_expand
-                    ),
-                    modifier = Modifier.rotate(if (expanded) 180f else 0f),
-                )
-            }
-            if (action != null) {
-                Box(Modifier.padding(start = 16.dp, end = 8.dp, bottom = 4.dp)) { action() }
-            }
-            if (expanded) {
-                Column(
-                    Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
-                ) {
-                    content()
-                }
-            }
-        }
-    }
-}
-
 /** The three channels against the things the freeze screen can do. */
 @Composable
 private fun CapabilityTable() {
-    // Dhizuku is its own column: it is somebody else's device owner, so it shares suspend
-    // and hide with the owner column but not the screen lock, and the difference is the
-    // whole reason the column exists.
     val rows = listOf(
         Capability(R.string.freeze_method_stop, root = true, shizuku = true, owner = false),
         Capability(R.string.freeze_method_disable, root = true, shizuku = true, owner = false),
-        Capability(R.string.freeze_method_hide, root = true, shizuku = false, owner = true,
-            dhizuku = true),
-        Capability(R.string.freeze_method_suspend, root = true, shizuku = true, owner = true,
-            dhizuku = true),
+        Capability(R.string.freeze_method_hide, root = true, shizuku = false, owner = true),
+        Capability(R.string.freeze_method_suspend, root = true, shizuku = true, owner = true),
         Capability(R.string.access_table_background, root = true, shizuku = true, owner = false),
         Capability(R.string.access_table_lock, root = true, shizuku = true, owner = true),
     )
@@ -520,7 +376,6 @@ private fun CapabilityTable() {
                 HeaderCell(R.string.access_root)
                 HeaderCell(R.string.access_shizuku)
                 HeaderCell(R.string.access_owner)
-                HeaderCell(R.string.access_dhizuku)
             }
             HorizontalDivider(
                 Modifier.padding(horizontal = 12.dp),
@@ -539,7 +394,6 @@ private fun CapabilityTable() {
                     Mark(row.root)
                     Mark(row.shizuku)
                     Mark(row.owner)
-                    Mark(row.dhizuku)
                 }
                 if (index != rows.lastIndex) {
                     HorizontalDivider(
@@ -557,34 +411,7 @@ private data class Capability(
     val root: Boolean,
     val shizuku: Boolean,
     val owner: Boolean,
-    /** Somebody else's device owner, sharing package access only. */
-    val dhizuku: Boolean = false,
 )
-
-@Composable
-private fun RowScope.HeaderCell(@StringRes label: Int) {
-    Text(
-        stringResource(label),
-        style = MaterialTheme.typography.labelSmall,
-        textAlign = TextAlign.Center,
-        modifier = Modifier.weight(0.8f),
-    )
-}
-
-@Composable
-private fun RowScope.Mark(ok: Boolean) {
-    val positive = if (isSystemInDarkTheme()) Color(0xFF66BB6A) else Color(0xFF2E7D32)
-    Box(Modifier.weight(0.8f), contentAlignment = Alignment.Center) {
-        Icon(
-            if (ok) Icons.Filled.Check else Icons.Filled.Close,
-            contentDescription = stringResource(
-                if (ok) R.string.access_yes else R.string.access_no
-            ),
-            tint = if (ok) positive else MaterialTheme.colorScheme.error,
-            modifier = Modifier.size(18.dp),
-        )
-    }
-}
 
 @Composable
 private fun rootSummary(status: FreezeStatus): String = when {
@@ -615,69 +442,8 @@ private fun shizukuSummary(status: FreezeStatus): String = when {
 }
 
 @Composable
-private fun dhizukuSummary(status: FreezeStatus): String = when {
-    !status.checked -> stringResource(R.string.access_state_checking)
-    status.dhizukuDelegated -> stringResource(R.string.access_summary_ready)
-    !status.dhizukuInstalled -> stringResource(R.string.access_summary_not_installed)
-    !status.dhizukuPermission -> stringResource(R.string.access_summary_not_granted)
-    else -> stringResource(R.string.access_summary_not_set)
-}
-
-@Composable
 private fun ownerSummary(status: FreezeStatus): String = when {
     !status.checked -> stringResource(R.string.access_state_checking)
     status.deviceOwner -> stringResource(R.string.access_owner_active)
     else -> stringResource(R.string.access_summary_not_set)
-}
-
-@Composable
-private fun Divider() {
-    HorizontalDivider(
-        Modifier.padding(vertical = 8.dp),
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-    )
-}
-
-@Composable
-private fun StatusRow(label: String, ok: Boolean, known: Boolean = true) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-        Text(
-            if (!known) {
-                stringResource(R.string.access_unknown)
-            } else {
-                stringResource(if (ok) R.string.access_yes else R.string.access_no)
-            },
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (known && ok) MaterialTheme.colorScheme.primary
-            else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f),
-        )
-    }
-}
-
-@Composable
-private fun ValueRow(label: String, value: String) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-        Text(
-            value,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f),
-        )
-    }
-}
-
-@Composable
-private fun Step(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.bodyMedium,
-        modifier = Modifier.padding(vertical = 3.dp),
-    )
 }

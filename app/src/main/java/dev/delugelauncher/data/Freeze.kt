@@ -27,8 +27,8 @@ import kotlinx.coroutines.withContext
 import kotlin.concurrent.thread
 
 /**
- * The four ways an app can be put out of the way, one per tab of the freeze screen.
- * Declaration order is the tab order: the gentlest method that needs no special right first.
+ * The four ways an app can be put out of the way.
+ * Declaration order is the menu order: the gentlest method that needs no special right first.
  */
 enum class FreezeMethod {
     /** `am force-stop`: one-shot kill; nothing is persisted to undo. */
@@ -44,8 +44,18 @@ enum class FreezeMethod {
     HIDE,
 }
 
+/**
+ * Which privileged identity may run a freeze.
+ *
+ * Chosen per method, not per app: one batch suspend over Shizuku's binder is far faster than
+ * a root shell per package, while hiding only exists on root or the device owner. Unfreezing
+ * ignores this on purpose and sweeps every channel — a method is a speed choice, being stuck
+ * frozen is not.
+ */
+enum class FreezeChannel { AUTO, SHIZUKU, ROOT, OWNER }
+
 /** What the device gives this app to work with. */
-enum class FreezeAccess { ROOT, SHIZUKU, DEVICE_OWNER, DHIZUKU, NONE }
+enum class FreezeAccess { ROOT, SHIZUKU, DEVICE_OWNER, NONE }
 
 /** Which root implementation answered `su`. */
 enum class RootProvider { MAGISK, KERNELSU, APATCH, SUPERSU, OTHER, NONE }
@@ -75,21 +85,14 @@ data class FreezeStatus(
     val deviceAdmin: Boolean = false,
     /** This app owns the phone, so the suspend and hide policy calls answer. */
     val deviceOwner: Boolean = false,
-    /** The Dhizuku app is installed and answering. */
-    val dhizukuInstalled: Boolean = false,
-    /** The user let this app use Dhizuku at all. */
-    val dhizukuPermission: Boolean = false,
-    /** Dhizuku delegated package access, which is what makes suspend and hide answer. */
-    val dhizukuDelegated: Boolean = false,
 ) {
     /**
-     * Whether a method can run with the channels this phone offers. A device owner — this
-     * app's own, or Dhizuku on its behalf — adds suspend and hide; disabling and
-     * force-stopping still need a shell.
+     * Whether a method can run with the channels this phone offers. Being this app's device
+     * owner adds suspend and hide; disabling and force-stopping still need a shell.
      */
     fun supports(method: FreezeMethod): Boolean = when (method) {
         FreezeMethod.SUSPEND -> access != FreezeAccess.NONE
-        FreezeMethod.HIDE -> deviceOwner || dhizukuDelegated || rootGranted
+        FreezeMethod.HIDE -> deviceOwner || rootGranted
         FreezeMethod.DISABLE, FreezeMethod.STOP -> rootGranted || shizukuAuthorized
     }
 
@@ -124,6 +127,9 @@ enum class FreezeOutcome {
     FAILED,
     DISABLED,
 
+    /** Permanent, and the caller only lifts automatically: the flag kept it frozen. */
+    SKIPPED,
+
     /** One of the apps that keeps the phone usable: keyboard, home, Shizuku or root. */
     PROTECTED,
 }
@@ -140,10 +146,11 @@ data class FreezeBatchResult(
      */
     val skipped: Int = 0,
     /**
-     * How many apps a bulk lift deliberately left frozen because they are pinned. Counted
-     * against the record, not the pin list: a pin on an app that was not frozen is not "kept".
+     * How many apps a bulk lift deliberately left frozen because they are permanent. Counted
+     * against the record, not the flag: a permanent flag on an app that was not frozen is not
+     * an app "kept frozen".
      */
-    val kept: Int = 0,
+    val keptPermanent: Int = 0,
 )
 
 /**
@@ -237,6 +244,19 @@ object FreezeCommands {
             "pm unsuspend --user $userId $packageName",
         )
     }
+
+    /**
+     * The same unsuspend, run as the shell uid.
+     *
+     * A pause is keyed by the identity that made it, and `pm` names its caller. A package
+     * paused while the manager ran as shell keeps that record after the manager switches to
+     * root; the root call then answers cleanly and changes nothing. Root can still clear it
+     * by dropping to the shell uid, which is the only other name `pm` writes.
+     */
+    fun unfreezeAsShell(packageName: String, userId: Int = 0): List<String> {
+        if (!isPackageName(packageName)) return emptyList()
+        return listOf("su 2000 -c \"pm unsuspend --user $userId $packageName\"")
+    }
 }
 
 /**
@@ -275,18 +295,18 @@ object FreezeSelection {
      * and asking for access to lift nothing would block the list on a device without root.
      * A STOP app has nothing to undo and is left out unless it is genuinely held.
      *
-     * [pinned] keys are never lifted: a pin means "keep me frozen through Unfreeze all", and
-     * a single [FreezeManager.unfreeze] does not come through here.
+     * [permanent] keys are never lifted: the flag means "only a single unfreeze may touch
+     * me", and a single [FreezeManager.unfreeze] does not come through here.
      */
     fun toLift(
         candidates: Collection<String>,
         applied: Set<String>,
         plan: Map<String, FreezeMethod>,
         locked: Set<String> = emptySet(),
-        pinned: Set<String> = emptySet(),
+        permanent: Set<String> = emptySet(),
         isFrozen: (String) -> Boolean,
     ): List<String> = candidates.filter { packageName ->
-        if (packageName in locked || packageName in pinned) return@filter false
+        if (packageName in locked || packageName in permanent) return@filter false
         val method = plan[packageName]
         val frozen = isFrozen(packageName)
         if (method == FreezeMethod.STOP && !frozen) false
@@ -554,6 +574,14 @@ object FreezeState {
  * and none of them is listed anywhere the user would think to check.
  */
 object FreezeProtection {
+    /**
+     * The app that rings. Unlike the rest of this list it is protected unconditionally: a
+     * freeze switch is not a reason to make the phone unable to answer a call.
+     */
+    fun dialer(context: Context): String? = runCatching {
+        context.getSystemService(TelecomManager::class.java)?.defaultDialerPackage
+    }.getOrNull()
+
     fun packages(context: Context, privileged: Set<String>): Set<String> {
         val base = buildSet {
             runCatching {
@@ -579,9 +607,7 @@ object FreezeProtection {
         val roles = listOfNotNull(
             // The role holders API is gone from newer SDKs, but these two getters still
             // answer the same question, and they work back to API 26.
-            runCatching {
-                context.getSystemService(TelecomManager::class.java)?.defaultDialerPackage
-            }.getOrNull(),
+            dialer(context),
             @Suppress("DEPRECATION")
             runCatching { Telephony.Sms.getDefaultSmsPackage(context) }.getOrNull(),
         )
@@ -610,7 +636,6 @@ class FreezeShell(private val context: Context) {
     private data class RootState(val provider: RootProvider, val version: String?)
 
     private val policy = DeviceOwnerPolicy(context)
-    private val dhizuku = DhizukuPolicy(context)
 
     private var rootState: RootState? = null
 
@@ -627,17 +652,14 @@ class FreezeShell(private val context: Context) {
         val authorized = running && shizukuAuthorized()
         val manager = shizukuManager()
         val owner = policy.active
-        val dhizukuDelegated = dhizuku.delegated
         return FreezeStatus(
             checked = true,
-            // Both policy channels need no external process, so they win when set up; the
-            // owner this app holds is direct where Dhizuku routes through its own app.
+            // The policy channel needs no external process, so it wins when set up.
             // Shizuku is next because its shell starts in a few milliseconds, while `su`
             // has to set up a mount namespace every time. Root stays for hiding apps and
             // as the fallback.
             access = when {
                 owner -> FreezeAccess.DEVICE_OWNER
-                dhizukuDelegated -> FreezeAccess.DHIZUKU
                 authorized -> FreezeAccess.SHIZUKU
                 root != null -> FreezeAccess.ROOT
                 else -> FreezeAccess.NONE
@@ -653,9 +675,6 @@ class FreezeShell(private val context: Context) {
             shizukuVersion = if (running) runCatching { rikka.shizuku.Shizuku.getVersion() }.getOrDefault(0) else 0,
             deviceAdmin = policy.adminActive,
             deviceOwner = owner,
-            dhizukuInstalled = dhizuku.installed,
-            dhizukuPermission = dhizuku.permitted,
-            dhizukuDelegated = dhizukuDelegated,
         )
     }
 
@@ -714,9 +733,6 @@ class FreezeShell(private val context: Context) {
         }
     }
 
-    /** Re-asks Dhizuku after the user installed or started it. */
-    fun invalidateDhizuku() = dhizuku.refresh()
-
     /**
      * A hidden root manager can leave no directory behind, so the installed package is the
      * second answer. Unknown is still root; the provider is only a label.
@@ -752,18 +768,6 @@ class FreezeShell(private val context: Context) {
     }
 
     fun shizukuInstalled(): Boolean = shizukuManager() != null
-
-    /** Opens the Dhizuku app, where it is turned on or its shared scopes are changed. */
-    fun openDhizuku(): Boolean = dhizuku.open()
-
-    /**
-     * Starts Dhizuku's permission dialog and takes the package-access scope when the user
-     * agrees. [onResult] runs on the main thread.
-     */
-    fun grantDhizuku(onResult: (Boolean) -> Unit) {
-        dhizuku.refresh()
-        dhizuku.requestPermission(onResult)
-    }
 
     fun openShizuku(): Boolean = runCatching {
         val manager = shizukuManager() ?: return false
@@ -855,6 +859,10 @@ class FreezeShell(private val context: Context) {
 
     /** Whether a channel is already known to work, so a command cannot raise a prompt. */
     fun quietAccess(): Boolean = shizukuReady() || rootState != null
+
+    /** Runs one command on whichever channel is ready; null when neither is. */
+    fun runCapture(command: String, timeoutMs: Long = COMMAND_TIMEOUT_MS): Pair<Int, String>? =
+        runScript(command, timeoutMs)
 
     private fun execute(command: String): Pair<Int, String>? = runScript(command, COMMAND_TIMEOUT_MS)
 
@@ -999,7 +1007,7 @@ class FreezeManager(private val context: Context, private val prefs: Prefs) {
     private val shell = FreezeShell(context)
     private val binder = FreezeBinder(context)
     private val policy = DeviceOwnerPolicy(context)
-    private val dhizuku = DhizukuPolicy(context)
+    private val deepFreeze = DeepFreeze(prefs, shell, ::targetOf)
     private val userManager: UserManager get() = context.getSystemService(UserManager::class.java)
 
     /** One whole-list run at a time: a second tap waits instead of racing the first. */
@@ -1044,8 +1052,6 @@ class FreezeManager(private val context: Context, private val prefs: Prefs) {
      * records died while the screen was away. Asked when the freeze screen opens.
      */
     suspend fun refreshAccess() {
-        // The user may have installed or started Dhizuku since the last look.
-        dhizuku.refresh()
         probeAccess(force = true)
         // A reinstall has empty app data. Restore the list before reconciling it, so the
         // frozen apps are still described by the screen that is about to be drawn.
@@ -1054,6 +1060,10 @@ class FreezeManager(private val context: Context, private val prefs: Prefs) {
         upgradeSuspendDialog()
         // Existing plans written by a build without a backup get one on the first visit.
         writeBackup()
+        // A reboot clears the network rules while the app-ops survive, so this is also where
+        // the network half is replayed for rows that are still frozen. Under the gate: a sync
+        // racing a user's freeze/unfreeze would write the journal from a stale snapshot.
+        gate.withLock { deepFreeze.sync(prefs.freezeAppliedNow()) }
     }
 
     /**
@@ -1064,9 +1074,9 @@ class FreezeManager(private val context: Context, private val prefs: Prefs) {
      */
     suspend fun removeDeviceOwner(): Boolean {
         if (!policy.active) return false
-        // Pins do not apply here: the policy channel is about to go away, and an app left
-        // suspended by it would need root or Shizuku to come back.
-        runCatching { unfreezeAll(ignorePins = true) }
+        // The permanent flag does not apply here: the policy channel is about to go away, and
+        // an app left suspended by it would need root or Shizuku to come back.
+        runCatching { unfreezeAll(ignorePermanent = true) }
         val removed = withContext(Dispatchers.IO) { policy.removeDeviceOwner() }
         if (removed) refreshAccess()
         return removed
@@ -1146,6 +1156,11 @@ class FreezeManager(private val context: Context, private val prefs: Prefs) {
         prefs.setFreezePinnedKeys(
             (backup.pinned + prefs.freezePinnedNow()).filterTo(mutableSetOf()) { it in methods }
         )
+        // Permanent flags are the reason a reinstall can still leave an app asleep on purpose;
+        // merged the same way and filtered to rows the merged list actually carries.
+        prefs.setFreezePermanentKeys(
+            (backup.permanent + prefs.freezePermanentNow()).filterTo(mutableSetOf()) { it in methods }
+        )
         prefs.setFreezeEnabled(backup.enabled)
         prefs.setFreezeSystemApps(backup.systemApps)
         prefs.setFreezeProtect(backup.protect)
@@ -1169,6 +1184,7 @@ class FreezeManager(private val context: Context, private val prefs: Prefs) {
             rows = prefs.freezeRowsNow(),
             locked = prefs.lockedAppsNow(),
             pinned = prefs.freezePinnedNow(),
+            permanent = prefs.freezePermanentNow(),
         )
         val encoded = android.util.Base64.encodeToString(
             FreezeBackup.encode(snapshot).toByteArray(Charsets.UTF_8),
@@ -1361,22 +1377,15 @@ class FreezeManager(private val context: Context, private val prefs: Prefs) {
 
     fun openShizuku(): Boolean = shell.openShizuku()
 
-    fun openDhizuku(): Boolean = shell.openDhizuku()
-
-    /** Dhizuku's permission dialog, then the package-access scope it needs. */
-    fun grantDhizuku(onResult: (Boolean) -> Unit) = shell.grantDhizuku(onResult)
-
-    /** Permission is already there; this only takes the package-access scope. */
-    fun enableDhizuku(): Boolean = dhizuku.ensureDelegation()
-
     /** Whether the package is preinstalled, asked before a system app may join the list. */
     fun isSystemApp(packageName: String): Boolean = FreezeState.isSystemApp(context, packageName)
 
     /** Carries an older build's "which are lifted" over to this build's "which are frozen". */
     suspend fun migrateLegacyState(): Boolean {
-        val wrote = prefs.migrateFreezeApplied()
-        if (wrote) _changes.value += 1
-        return wrote
+        val applied = prefs.migrateFreezeApplied()
+        val permanent = prefs.migrateFreezePermanent()
+        if (applied || permanent) _changes.value += 1
+        return applied || permanent
     }
 
     /**
@@ -1422,11 +1431,39 @@ class FreezeManager(private val context: Context, private val prefs: Prefs) {
             }
             prefs.clearFreezePlan(locked)
             prefs.clearFreezeActionBindings()
+            // Nothing is frozen by this feature any more, so nothing may stay hardened either.
+            deepFreeze.release()
             prefs.setFreezeEnabled(false)
             _changes.value += 1
             persistBackupLocked()
             FreezeBatchResult(done = lifted)
         }
+    }
+
+    /**
+     * Turns the hardening layer on or off for the whole list.
+     *
+     * On hardens every row the record says is frozen, including rows frozen before the switch
+     * existed. Off is immediate and does not freeze anything: every hardened row gets its
+     * network and app-ops back, and the freeze state itself is left exactly as it was. A
+     * missing channel refuses the switch on; turning it off still flips the switch, keeping
+     * the journal so the next run with a channel can finish the undo.
+     */
+    suspend fun setDeepFreeze(
+        enabled: Boolean,
+        onProgress: ((Int, Int) -> Unit)? = null,
+    ): DeepFreezeResult = gate.withLock {
+        if (enabled) {
+            if (!prefs.freezeEnabledNow()) return@withLock DeepFreezeResult(noAccess = true)
+            if (ensureAccess() == FreezeAccess.NONE) return@withLock DeepFreezeResult(noAccess = true)
+            prefs.setDeepFreezeEnabled(true)
+            _changes.value += 1
+            return@withLock deepFreeze.sync(prefs.freezeAppliedNow(), onProgress)
+        }
+        val result = deepFreeze.release(onProgress = onProgress)
+        prefs.setDeepFreezeEnabled(false)
+        _changes.value += 1
+        result
     }
 
     /**
@@ -1563,46 +1600,62 @@ class FreezeManager(private val context: Context, private val prefs: Prefs) {
     /** Freezes one key, for shortcuts that only carry what they were pinned with. */
     suspend fun freezeKey(key: String, label: String? = null, component: String? = null): FreezeOutcome =
         gate.withLock {
-            if (!prefs.freezeEnabledNow()) return@withLock FreezeOutcome.DISABLED
-            // The focus session is showing this app; freezing it would take the only thing
-            // on screen away. It is not a freeze feature, so it must not disturb one either.
-            val focus = prefs.focusNow()
-            // Freeze keys carry a profile suffix (`pkg|u<serial>`); comparing the raw key
-            // would only ever match the main-profile spelling of a package.
-            if (focus.active && FreezeTargetKey.packageName(key) == focus.packageName) {
-                return@withLock FreezeOutcome.PROTECTED
-            }
-            // The lock owns this app's suspend/hide state. Freezing it again, especially with
-            // DISABLE, would change a state the lock is about to need back.
-            if (key in lockedMainKeys()) return@withLock FreezeOutcome.PROTECTED
-            loadBackupLocked()
-            val target = targetOf(key) ?: return@withLock FreezeOutcome.FAILED
-            if (target.packageName == context.packageName) return@withLock FreezeOutcome.FAILED
-            val method = prefs.freezeMethodsNow()[key] ?: return@withLock FreezeOutcome.NOT_LISTED
-            val snapshot = withContext(Dispatchers.IO) { FreezeSnapshot.read(context) }
-            if (!systemAllowed(target, snapshot)) return@withLock FreezeOutcome.SYSTEM_APPS_OFF
-            if (target.packageName in protectedPackages()) return@withLock FreezeOutcome.PROTECTED
-            if (ensureAccess() == FreezeAccess.NONE) return@withLock FreezeOutcome.NO_ACCESS
-            // The first load ran before access was proved; now a root/Shizuku-only backup
-            // can be read before this freeze writes over it.
-            loadBackupLocked()
-            if (label != null || component != null) prefs.setFreezeRow(key, FreezeRow(label, component))
-            val already = key in prefs.freezeAppliedNow() && isHeld(snapshot, target, method)
-            if (!already) {
-                val frozen = withContext(Dispatchers.IO) { frozenIn(mapOf(key to method), snapshot) }
-                if (key !in frozen) return@withLock FreezeOutcome.FAILED
-            } else {
-                // Already asleep: the only thing left is what it left behind — its card in
-                // recents and any notification in the shade.
-                withContext(Dispatchers.IO) {
-                    frozenIn(mapOf(key to FreezeMethod.STOP), snapshot)
-                }
-            }
-            prefs.setFreezeApplied(setOf(key), applied = true)
-            _changes.value += 1
-            persistBackupLocked()
-            FreezeOutcome.DONE
+            freezeOneLocked(key, { prefs.freezeMethodsNow()[key] }, label, component)
         }
+
+    /**
+     * Freezes one row under [methodOf], with the gate already held.
+     *
+     * The method is asked for late and through a lambda so a caller can freeze under a method
+     * that is not on the list yet — the method switch freezes before it records, and a failed
+     * freeze must leave the old record untouched.
+     */
+    private suspend fun freezeOneLocked(
+        key: String,
+        methodOf: suspend () -> FreezeMethod?,
+        label: String? = null,
+        component: String? = null,
+    ): FreezeOutcome {
+        if (!prefs.freezeEnabledNow()) return FreezeOutcome.DISABLED
+        // The focus session is showing this app; freezing it would take the only thing
+        // on screen away. It is not a freeze feature, so it must not disturb one either.
+        val focus = prefs.focusNow()
+        // Freeze keys carry a profile suffix (`pkg|u<serial>`); comparing the raw key
+        // would only ever match the main-profile spelling of a package.
+        if (focus.active && FreezeTargetKey.packageName(key) == focus.packageName) {
+            return FreezeOutcome.PROTECTED
+        }
+        // The lock owns this app's suspend/hide state. Freezing it again, especially with
+        // DISABLE, would change a state the lock is about to need back.
+        if (key in lockedMainKeys()) return FreezeOutcome.PROTECTED
+        loadBackupLocked()
+        val target = targetOf(key) ?: return FreezeOutcome.FAILED
+        if (target.packageName == context.packageName) return FreezeOutcome.FAILED
+        val method = methodOf() ?: return FreezeOutcome.NOT_LISTED
+        val snapshot = withContext(Dispatchers.IO) { FreezeSnapshot.read(context) }
+        if (!systemAllowed(target, snapshot)) return FreezeOutcome.SYSTEM_APPS_OFF
+        if (target.packageName in protectedPackages()) return FreezeOutcome.PROTECTED
+        if (ensureAccess() == FreezeAccess.NONE) return FreezeOutcome.NO_ACCESS
+        // The first load ran before access was proved; now a root/Shizuku-only backup
+        // can be read before this freeze writes over it.
+        loadBackupLocked()
+        if (label != null || component != null) prefs.setFreezeRow(key, FreezeRow(label, component))
+        val already = key in prefs.freezeAppliedNow() && isHeld(snapshot, target, method)
+        if (!already) {
+            val frozen = withContext(Dispatchers.IO) { frozenIn(mapOf(key to method), snapshot) }
+            if (key !in frozen) return FreezeOutcome.FAILED
+        } else {
+            // Already asleep: the only thing left is what it left behind — its card in
+            // recents and any notification in the shade.
+            withContext(Dispatchers.IO) {
+                frozenIn(mapOf(key to FreezeMethod.STOP), snapshot)
+            }
+        }
+        prefs.setFreezeApplied(setOf(key), applied = true)
+        _changes.value += 1
+        persistBackupLocked()
+        return FreezeOutcome.DONE
+    }
 
     /**
      * Freezes [app] with [method] right now, listing it first when it is not there yet.
@@ -1626,27 +1679,91 @@ class FreezeManager(private val context: Context, private val prefs: Prefs) {
      * way to decide the freeze list. Progress stops at the first missing channel instead of
      * raising the same prompt per app.
      */
-    suspend fun freezeMany(apps: List<AppInfo>): FreezeBatchResult {
+    suspend fun freezeMany(apps: List<AppInfo>): FreezeBatchResult = gate.withLock {
+        if (!prefs.freezeEnabledNow()) return@withLock FreezeBatchResult()
         val plan = prefs.freezeMethodsNow()
         val keys = apps.distinctBy { it.freezeKey }
         // The skip count is fixed before the run: an app the run never reached is not the same
         // as one it was told to leave alone, and only the latter is a skip.
         val batch = FreezeSelection.listedOnlyBatch(keys.map { it.freezeKey }, plan)
         val allowed = batch.targets.toSet()
-        val targets = keys.filter { it.freezeKey in allowed }
+        val candidates = keys.filter { it.freezeKey in allowed }
         val skipped = batch.skipped
-        var done = 0
+        if (candidates.isEmpty()) return@withLock FreezeBatchResult(skipped = skipped)
+        val focus = prefs.focusNow()
+        val focusPackage = focus.takeIf { it.active }?.packageName
+        val locked = lockedMainKeys()
+        loadBackupLocked()
+        val snapshot = withContext(Dispatchers.IO) { FreezeSnapshot.read(context) }
+        val guarded = protectedPackages()
+        // Everything the single-row path refuses is refused here too, but counted once per row
+        // instead of running its own transaction (and its own state read) per app.
         var failed = 0
-        for (app in targets) {
-            val method = plan[app.freezeKey] ?: FreezeMethod.SUSPEND
-            when (freezeNow(app, method)) {
-                FreezeOutcome.DONE -> done++
-                FreezeOutcome.NO_ACCESS ->
-                    return FreezeBatchResult(done, failed, noAccess = true, skipped = skipped)
-                else -> failed++
+        val runnable = buildMap {
+            candidates.forEach { app ->
+                val key = app.freezeKey
+                val target = targetOf(key)
+                val method = plan[key] ?: FreezeMethod.SUSPEND
+                if (target == null ||
+                    target.packageName == context.packageName ||
+                    target.packageName == focusPackage ||
+                    key in locked ||
+                    target.packageName in guarded ||
+                    !_status.value.offered(method, target.userSerial) ||
+                    !systemAllowed(target, snapshot)
+                ) {
+                    failed++
+                    return@forEach
+                }
+                put(key, method to target)
             }
         }
-        return FreezeBatchResult(done = done, failed = failed, skipped = skipped)
+        if (runnable.isEmpty()) {
+            return@withLock FreezeBatchResult(failed = failed, skipped = skipped)
+        }
+        if (ensureAccess() == FreezeAccess.NONE) {
+            return@withLock FreezeBatchResult(
+                failed = failed + runnable.size,
+                noAccess = true,
+                skipped = skipped,
+            )
+        }
+        // The first load ran before access was proved; a root/Shizuku-only backup can be read
+        // now, before this run writes over it.
+        loadBackupLocked()
+        prefs.setFreezeRows(
+            candidates.filter { it.freezeKey in runnable }
+                .associate {
+                    it.freezeKey to FreezeRow(it.label, it.componentName.flattenToString())
+                }
+        )
+        val applied = prefs.freezeAppliedNow()
+        // Already asleep under the memory's method: only its recents card and notification
+        // are left, which is the same STOP pass the single-row path runs.
+        val already = runnable.filter { (key, pair) ->
+            key in applied && isHeld(snapshot, pair.second, pair.first)
+        }
+        val need = runnable.filterKeys { it !in already }
+        if (already.isNotEmpty()) {
+            withContext(Dispatchers.IO) {
+                frozenIn(already.keys.associateWith { FreezeMethod.STOP }, snapshot)
+            }
+        }
+        val doneKeys = if (need.isEmpty()) {
+            already.keys.toSet()
+        } else {
+            withContext(Dispatchers.IO) {
+                frozenIn(need.mapValues { it.value.first }, snapshot)
+            } + already.keys
+        }
+        prefs.setFreezeApplied(doneKeys, applied = true)
+        _changes.value += 1
+        persistBackupLocked()
+        FreezeBatchResult(
+            done = doneKeys.size,
+            failed = failed + (runnable.size - doneKeys.size),
+            skipped = skipped,
+        )
     }
 
     /**
@@ -1656,32 +1773,82 @@ class FreezeManager(private val context: Context, private val prefs: Prefs) {
      * shortcut or an app nobody froze; reporting those as released (or as failures) was a
      * lie about what the run did.
      */
-    suspend fun unfreezeMany(apps: List<AppInfo>): FreezeBatchResult {
+    suspend fun unfreezeMany(apps: List<AppInfo>): FreezeBatchResult = gate.withLock {
+        loadBackupLocked()
         val applied = prefs.freezeAppliedNow()
+        val plan = prefs.freezeMethodsNow()
         val locked = lockedMainKeys()
+        val permanent = prefs.freezePermanentNow()
         val keys = apps.map { it.freezeKey }.distinct()
             .filter { it !in locked && it in applied }
-        var done = 0
-        var failed = 0
-        for (key in keys) {
-            when (unfreezeKey(key)) {
-                FreezeOutcome.DONE -> done++
-                FreezeOutcome.NO_ACCESS -> return FreezeBatchResult(done, failed, noAccess = true)
-                else -> failed++
-            }
+        val kept = keys.count { it in permanent }
+        val want = keys.filterNot { it in permanent }
+        if (want.isEmpty()) return@withLock FreezeBatchResult(keptPermanent = kept)
+        val snapshot = withContext(Dispatchers.IO) { FreezeSnapshot.read(context) }
+        val resolved = want.mapNotNull { key ->
+            targetOf(key)?.let { key to (plan[key] to it) }
+        }.toMap()
+        // A key the device no longer resolves is a failure, exactly as the single-row path
+        // reports it, and keeps its record for the next attempt.
+        var failed = want.size - resolved.size
+        val free = resolved.filter { (key, pair) ->
+            !mustLift(key, pair.first, applied, snapshot, pair.second)
         }
-        return FreezeBatchResult(done = done, failed = failed)
+        val lift = resolved - free.keys
+        var done = 0
+        if (lift.isNotEmpty()) {
+            if (ensureAccess() == FreezeAccess.NONE) {
+                return@withLock FreezeBatchResult(
+                    done = 0,
+                    failed = failed + lift.size,
+                    noAccess = true,
+                    keptPermanent = kept,
+                )
+            }
+            loadBackupLocked()
+            val lifted = withContext(Dispatchers.IO) {
+                liftedIn(lift.map { it.key to it.value.first })
+            }
+            done += lifted.size
+            failed += lift.size - lifted.size
+            prefs.setFreezeApplied(lifted, applied = false)
+        }
+        // The record alone said frozen, but the app is free: drop it without asking for a
+        // channel, and take back anything deep freeze left on it.
+        if (free.isNotEmpty()) {
+            prefs.setFreezeApplied(free.keys, applied = false)
+            done += free.size
+        }
+        _changes.value += 1
+        persistBackupLocked()
+        // Network and app-ops of lifted rows were already restored inside liftedIn; rows that
+        // were free only needed their leftover hardening removed.
+        if (free.isNotEmpty()) deepFreeze.release(free.keys)
+        FreezeBatchResult(done = done, failed = failed, keptPermanent = kept)
     }
 
 
     /** The same for a caller that only knows the main profile's package name. */
     suspend fun unfreeze(packageName: String): FreezeOutcome = unfreezeKey(packageName)
 
-    suspend fun unfreezeKey(key: String): FreezeOutcome = gate.withLock {
-        val target = targetOf(key) ?: return@withLock FreezeOutcome.FAILED
+    /**
+     * Lifts one row.
+     *
+     * [keepPermanent] is for the automatic paths — a rule waking an app, the midnight limit
+     * thaw, undoing a rule run: those must not undo a decision the user made by hand. An
+     * explicit tap on the row leaves it false, even when the row is permanent.
+     */
+    suspend fun unfreezeKey(key: String, keepPermanent: Boolean = false): FreezeOutcome = gate.withLock {
+        unfreezeOneLocked(key, keepPermanent)
+    }
+
+    /** [unfreezeKey] with the gate already held, for a transaction that lifts and re-freezes. */
+    private suspend fun unfreezeOneLocked(key: String, keepPermanent: Boolean): FreezeOutcome {
+        val target = targetOf(key) ?: return FreezeOutcome.FAILED
         // A locked app's suspend/hide layers are the lock's to lift, and only after the
         // device has authenticated the launch. An unfreeze here would be a free way in.
-        if (key in lockedMainKeys()) return@withLock FreezeOutcome.DONE
+        if (key in lockedMainKeys()) return FreezeOutcome.DONE
+        if (keepPermanent && key in prefs.freezePermanentNow()) return FreezeOutcome.SKIPPED
         loadBackupLocked()
         // The record alone is not a reason to ask for root. After a reinstall the package is
         // enabled again but the old applied entry remains; that entry must be dropped without
@@ -1698,18 +1865,95 @@ class FreezeManager(private val context: Context, private val prefs: Prefs) {
                 _changes.value += 1
                 persistBackupLocked()
             }
-            return@withLock FreezeOutcome.DONE
+            deepFreeze.release(setOf(key))
+            return FreezeOutcome.DONE
         }
-        if (ensureAccess() == FreezeAccess.NONE) return@withLock FreezeOutcome.NO_ACCESS
+        if (ensureAccess() == FreezeAccess.NONE) return FreezeOutcome.NO_ACCESS
         loadBackupLocked()
         val lifted = withContext(Dispatchers.IO) {
             liftedIn(listOf(key to method))
         }
-        if (key !in lifted) return@withLock FreezeOutcome.FAILED
+        if (key !in lifted) return FreezeOutcome.FAILED
         prefs.setFreezeApplied(setOf(key), applied = false)
         _changes.value += 1
         persistBackupLocked()
-        FreezeOutcome.DONE
+        return FreezeOutcome.DONE
+    }
+
+    /**
+     * Changes which method a row freezes with, without caring whether it is frozen now.
+     *
+     * The record is written last: lift the old state, freeze the new one, and only then say
+     * the row uses the new method. A failure leaves the row looking the way it did, or, when
+     * the old state could not be restored either, says so by leaving the plan alone and the
+     * app awake — never "the list says suspend, the app is disabled".
+     *
+     * A row that is not on the list yet just joins it: choosing a method is not the same as
+     * freezing now, which keeps the one rule the page is built on.
+     */
+    suspend fun setMethod(key: String, method: FreezeMethod): FreezeOutcome = gate.withLock {
+        if (!prefs.freezeEnabledNow()) return@withLock FreezeOutcome.DISABLED
+        val plan = prefs.freezeMethodsNow()
+        val previous = plan[key]
+        if (previous == null) {
+            prefs.setFreezeMethod(key, method)
+            // STOP is a one-shot kill, so it cannot also be permanent. Losing the flag with
+            // the method is the honest order; the page asks before offering STOP here.
+            if (method == FreezeMethod.STOP) prefs.setFreezePermanent(key, false)
+            _changes.value += 1
+            persistBackupLocked()
+            return@withLock FreezeOutcome.DONE
+        }
+        if (previous == method) return@withLock FreezeOutcome.DONE
+        val target = targetOf(key) ?: return@withLock FreezeOutcome.FAILED
+        val applied = prefs.freezeAppliedNow()
+        val snapshot = withContext(Dispatchers.IO) { FreezeSnapshot.read(context) }
+        val frozen = mustLift(key, previous, applied, snapshot, target)
+        if (!frozen) {
+            prefs.setFreezeMethod(key, method)
+            if (method == FreezeMethod.STOP) prefs.setFreezePermanent(key, false)
+            _changes.value += 1
+            persistBackupLocked()
+            return@withLock FreezeOutcome.DONE
+        }
+        when (val lifted = unfreezeOneLocked(key, keepPermanent = false)) {
+            FreezeOutcome.DONE -> Unit
+            else -> return@withLock lifted
+        }
+        val frozenAgain = freezeOneLocked(key, { method })
+        if (frozenAgain == FreezeOutcome.DONE) {
+            prefs.setFreezeMethod(key, method)
+            if (method == FreezeMethod.STOP) prefs.setFreezePermanent(key, false)
+            _changes.value += 1
+            persistBackupLocked()
+            return@withLock FreezeOutcome.DONE
+        }
+        // Best effort: put it back the way it was, so a failed switch is not a freeze lost.
+        freezeOneLocked(key, { previous })
+        return@withLock FreezeOutcome.FAILED
+    }
+
+    /**
+     * Marks or unmarks one listed row's permanent flag. Returns how many rows changed.
+     *
+     * A row that is not on the list has nothing to make permanent, and STOP is a one-shot kill
+     * that cannot survive a reboot, so neither takes the flag. Marking is not freezing: the
+     * next trigger still does that.
+     */
+    suspend fun setPermanent(apps: List<AppInfo>, permanent: Boolean): Int = gate.withLock {
+        val plan = prefs.freezeMethodsNow()
+        val keys = apps.map { it.freezeKey }.filterTo(mutableSetOf()) { key ->
+            val method = plan[key] ?: return@filterTo false
+            !permanent || method != FreezeMethod.STOP
+        }
+        if (keys.isEmpty()) return@withLock 0
+        val current = prefs.freezePermanentNow()
+        val changed = if (permanent) keys - current else keys intersect current
+        if (changed.isEmpty()) return@withLock 0
+        prefs.setFreezePermanentKeys(if (permanent) current + keys else current - keys)
+        _changes.value += 1
+        persistBackupLocked()
+        changed.size
     }
 
     /** Takes an app off the list for good, unfreezing it if it was frozen. */
@@ -1729,7 +1973,10 @@ class FreezeManager(private val context: Context, private val prefs: Prefs) {
         loadBackupLocked()
         val plan = prefs.freezeMethodsNow()
         val applied = prefs.freezeAppliedNow()
-        if (key !in plan && key !in applied) return@withLock FreezeOutcome.DONE
+        if (key !in plan && key !in applied) {
+            deepFreeze.release(setOf(key))
+            return@withLock FreezeOutcome.DONE
+        }
         val snapshot = withContext(Dispatchers.IO) { FreezeSnapshot.read(context) }
         val method = plan[key]
         val needsLift = mustLift(key, method, applied, snapshot, target)
@@ -1744,10 +1991,21 @@ class FreezeManager(private val context: Context, private val prefs: Prefs) {
         prefs.removeFreezeTarget(key)
         _changes.value += 1
         persistBackupLocked()
+        deepFreeze.release(setOf(key))
         FreezeOutcome.DONE
     }
 
-    suspend fun removeKey(key: String): FreezeOutcome = gate.withLock {
+    suspend fun removeKey(key: String): FreezeOutcome = gate.withLock { removeKeyLocked(key) }
+
+    /**
+     * Takes a batch off the list, unfreezing what was frozen. Returns how many rows were
+     * actually dealt with; a row that could not be lifted keeps its record.
+     */
+    suspend fun removeManyFromPlan(apps: List<AppInfo>): Int = gate.withLock {
+        apps.count { removeKeyLocked(it.freezeKey) == FreezeOutcome.DONE }
+    }
+
+    private suspend fun removeKeyLocked(key: String): FreezeOutcome {
         loadBackupLocked()
         // Removing the row must not take the lock's suspend/hide with it. The lock stays in
         // force and the freeze record simply stops claiming ownership of it. DISABLE is the
@@ -1760,18 +2018,19 @@ class FreezeManager(private val context: Context, private val prefs: Prefs) {
                 val snapshot = withContext(Dispatchers.IO) { FreezeSnapshot.read(context) }
                 val applied = prefs.freezeAppliedNow()
                 if (mustLift(key, method, applied, snapshot, target)) {
-                    if (ensureAccess() == FreezeAccess.NONE) return@withLock FreezeOutcome.NO_ACCESS
+                    if (ensureAccess() == FreezeAccess.NONE) return FreezeOutcome.NO_ACCESS
                     val lifted = withContext(Dispatchers.IO) {
                         liftedIn(listOf(key to method), ignoreLock = true)
                     }
-                    if (key !in lifted) return@withLock FreezeOutcome.FAILED
+                    if (key !in lifted) return FreezeOutcome.FAILED
                 }
             }
             prefs.setFreezeApplied(setOf(key), applied = false)
             prefs.removeFreezeTarget(key)
             _changes.value += 1
             persistBackupLocked()
-            return@withLock FreezeOutcome.DONE
+            deepFreeze.release(setOf(key))
+            return FreezeOutcome.DONE
         }
         val target = targetOf(key)
         val snapshot = withContext(Dispatchers.IO) { FreezeSnapshot.read(context) }
@@ -1779,18 +2038,19 @@ class FreezeManager(private val context: Context, private val prefs: Prefs) {
         val method = prefs.freezeMethodsNow()[key]
         val needsLift = target != null && mustLift(key, method, applied, snapshot, target)
         if (needsLift) {
-            if (ensureAccess() == FreezeAccess.NONE) return@withLock FreezeOutcome.NO_ACCESS
+            if (ensureAccess() == FreezeAccess.NONE) return FreezeOutcome.NO_ACCESS
             val lifted = withContext(Dispatchers.IO) {
                 liftedIn(listOf(key to method))
             }
             // Keeping the row is better than dropping the only record of a stuck app.
-            if (key !in lifted) return@withLock FreezeOutcome.FAILED
+            if (key !in lifted) return FreezeOutcome.FAILED
             prefs.setFreezeApplied(setOf(key), applied = false)
         }
         prefs.removeFreezeTarget(key)
         _changes.value += 1
         persistBackupLocked()
-        FreezeOutcome.DONE
+        deepFreeze.release(setOf(key))
+        return FreezeOutcome.DONE
     }
 
     /**
@@ -1889,6 +2149,9 @@ class FreezeManager(private val context: Context, private val prefs: Prefs) {
                 prefs.setFreezeApplied(frozenBefore.toSet() + done, applied = true)
                 _changes.value += 1
                 persistBackupLocked()
+                // Rows the selection skipped as already frozen are hardened here too; without
+                // this they would stay unhardened until their next real freeze.
+                deepFreeze.sync(prefs.freezeAppliedNow())
                 FreezeBatchResult(done = done.size, failed = failed.size)
             }
         }
@@ -1898,14 +2161,14 @@ class FreezeManager(private val context: Context, private val prefs: Prefs) {
      * alone. The wider net matters: a record lost to a crash or an older build would
      * otherwise leave an app suspended with no screen willing to lift it.
      *
-     * Pinned keys are skipped and keep their applied record: a pin means "stay frozen through
-     * Unfreeze all", which is the whole reason it exists. [unfreeze] ignores the pin.
+     * Permanent keys are skipped and keep their applied record: the flag means "only a single
+     * unfreeze may touch me". [unfreeze] ignores it.
      *
-     * [ignorePins] is for the one caller that is tearing the channel down rather than lifting a
-     * list: giving up device ownership while a pinned app is suspended would leave that state
-     * with no channel left to undo it.
+     * [ignorePermanent] is for the one caller that is tearing the channel down rather than
+     * lifting a list: giving up device ownership while a permanent app is suspended would
+     * leave that state with no channel left to undo it.
      */
-    suspend fun unfreezeAll(ignorePins: Boolean = false): FreezeBatchResult = withContext(NonCancellable) {
+    suspend fun unfreezeAll(ignorePermanent: Boolean = false): FreezeBatchResult = withContext(NonCancellable) {
         gate.withLock {
             // The first Unfreeze all after a reinstall must see the list the old install
             // froze, or it would have nothing to lift.
@@ -1914,16 +2177,16 @@ class FreezeManager(private val context: Context, private val prefs: Prefs) {
             val plan = prefs.freezeMethodsNow()
             if (appliedNow.isEmpty() && plan.isEmpty()) return@withLock FreezeBatchResult()
             val locked = lockedMainKeys()
-            val pinned = if (ignorePins) emptySet() else prefs.freezePinnedNow()
+            val permanent = if (ignorePermanent) emptySet() else prefs.freezePermanentNow()
             val snapshot = withContext(Dispatchers.IO) { FreezeSnapshot.read(context) }
-            // Pins that were actually holding something back, for an honest toast: a pin on an
-            // app that is not frozen (or no longer installed) is not an app "kept frozen".
-            val kept = pinned.count { key ->
+            // Permanent rows that were actually holding something back, for an honest toast:
+            // a flag on an app that is not frozen (or no longer installed) is not "kept".
+            val kept = permanent.count { key ->
                 val target = targetOf(key) ?: return@count false
                 snapshot.state(target)?.installed == true && looksFrozen(snapshot, target, plan[key])
             }
             val candidates = (appliedNow + plan.keys).distinct()
-                .filterNot { it in locked || it in pinned }
+                .filterNot { it in locked || it in permanent }
             val targets = withContext(Dispatchers.IO) {
                 // The record is the answer only for HIDE, whose state cannot be read back; a
                 // record left on an enabled app by a reinstall must not demand access.
@@ -1938,33 +2201,35 @@ class FreezeManager(private val context: Context, private val prefs: Prefs) {
                     if (snapshot.state(target) == null) return@mapNotNull (key to true)
                     key to looksFrozen(snapshot, target, plan[key])
                 }.toMap()
-                FreezeSelection.toLift(held.keys, appliedNow, plan, locked, pinned) {
+                FreezeSelection.toLift(held.keys, appliedNow, plan, locked, permanent) {
                     held[it] == true
                 }
             }
-            // Pinned survives this run, whatever the record says: the app is still frozen.
-            val keep = locked + pinned
+            // Permanent rows survive this run, whatever the record says: the app is still frozen.
+            val keep = locked + permanent
             if (targets.isEmpty()) {
                 if (appliedNow.any { it !in keep }) {
                     prefs.setFreezeApplied(appliedNow - keep, applied = false)
                     _changes.value += 1
                     persistBackupLocked()
                 }
-                return@withLock FreezeBatchResult(kept = kept)
+                deepFreeze.sync(prefs.freezeAppliedNow())
+                return@withLock FreezeBatchResult(keptPermanent = kept)
             }
             if (ensureAccess() == FreezeAccess.NONE) {
-                return@withLock FreezeBatchResult(noAccess = true, kept = kept)
+                return@withLock FreezeBatchResult(noAccess = true, keptPermanent = kept)
             }
             val done = withContext(Dispatchers.IO) {
                 liftedIn(targets.map { it to plan[it] })
             }
             val failed = targets.filter { it !in done }
-            // Locked and pinned apps keep their freeze record: this run deliberately did not
-            // lift them, and the record is what a later Unfreeze all works from.
+            // Locked and permanent apps keep their freeze record: this run deliberately did
+            // not lift them, and the record is what a later Unfreeze all works from.
             prefs.setFreezeApplied(appliedNow - failed.toSet() - keep, applied = false)
             _changes.value += 1
             persistBackupLocked()
-            FreezeBatchResult(done = done.size, failed = failed.size, kept = kept)
+            deepFreeze.sync(prefs.freezeAppliedNow())
+            FreezeBatchResult(done = done.size, failed = failed.size, keptPermanent = kept)
         }
     }
 
@@ -2023,15 +2288,16 @@ class FreezeManager(private val context: Context, private val prefs: Prefs) {
         prefs.freezeMethodsNow(),
         prefs.freezeRowsNow(),
         prefs.freezePinnedNow(),
+        prefs.freezePermanentNow(),
     )
 
     /**
      * Adds the apps from an exported list that are installed and not already listed.
      * Returns how many joined, or -1 when the file is not one of ours.
      *
-     * Pins travel with the file, so the apps the user keeps asleep through a bulk lift stay
-     * that way on the new phone. A pin is only restored for an app that is actually listed
-     * afterwards, and the list's own pins win over the file's.
+     * Pins and permanent flags travel with the file, so the apps the user keeps asleep through
+     * a bulk lift stay that way on the new phone. Both are only restored for an app that is
+     * actually listed afterwards, and the list's own flags win over the file's.
      */
     suspend fun importPlan(text: String): Int {
         val file = FreezePlanFile.decodePlan(text) ?: return -1
@@ -2052,6 +2318,7 @@ class FreezeManager(private val context: Context, private val prefs: Prefs) {
                 snapshot.state(target)?.installed == true
         }
         val incomingPins = usable.keys.filter { it in file.pinned }
+        val incomingPermanent = usable.keys.filter { it in file.permanent }
         if (usable.isEmpty()) return 0
         val rows = withContext(Dispatchers.IO) {
             usable.mapValues { (key, entry) ->
@@ -2064,12 +2331,15 @@ class FreezeManager(private val context: Context, private val prefs: Prefs) {
         }
         prefs.setFreezeRows(rows)
         prefs.setFreezeMethods(usable.mapValues { it.value.method })
-        // Pins last: the record is what makes a pin meaningful, so a failure before this
-        // point leaves no pin pointing at an app the list never received.
+        // Flags last: the record is what makes a pin or a permanent flag meaningful, so a
+        // failure before this point leaves nothing pointing at an app the list never received.
         // Only for apps this import actually adds, the same rule the methods follow: a key
-        // already on this phone's list keeps the pin the user gave it here.
+        // already on this phone's list keeps the flags the user gave it here.
         if (incomingPins.isNotEmpty()) {
             prefs.addFreezePinnedKeys(incomingPins.toSet())
+        }
+        if (incomingPermanent.isNotEmpty()) {
+            prefs.addFreezePermanentKeys(incomingPermanent.toSet())
         }
         _changes.value += 1
         return usable.size
@@ -2082,16 +2352,18 @@ class FreezeManager(private val context: Context, private val prefs: Prefs) {
         systemAllowed(snapshot.state(target)?.system == true)
 
     /** The apps no freeze may touch while the guard is on; read at most every half minute. */
-    private suspend fun protectedPackages(): Set<String> {
-        if (!prefs.freezeProtectNow()) return emptySet()
+    suspend fun protectedPackages(): Set<String> {
+        // The dialer is the one row the guard switch cannot release.
+        val dialer = setOfNotNull(FreezeProtection.dialer(context))
+        if (!prefs.freezeProtectNow()) return dialer
         val now = SystemClock.elapsedRealtime()
-        if (now - protectedAt < PROTECT_TTL_MS) return protectedSet
+        if (now - protectedAt < PROTECT_TTL_MS) return protectedSet + dialer
         val packages = withContext(Dispatchers.IO) {
             FreezeProtection.packages(context, shell.protectedPackages())
         }
         protectedSet = packages
         protectedAt = now
-        return packages
+        return packages + dialer
     }
 
     /** Reads the two dumps in one elevated shell, only when the settings ask for them. */
@@ -2133,33 +2405,38 @@ class FreezeManager(private val context: Context, private val prefs: Prefs) {
                 key to (method to target)
             }
         if (resolved.isEmpty()) return emptySet()
+        // Hardening comes first: the app is already offline and muted by the time it is
+        // frozen, not a moment later. A failed freeze is rolled back below.
+        // The cleanup pass runs its targets as STOP even when the row is held by a suspend,
+        // so the plan's method, not the pass's, decides whether RUN_IN_BACKGROUND is ours to
+        // restore later. Recording the suspend's own `ignore` as the prior left every such
+        // app background-blocked after a thaw.
+        val plan = prefs.freezeMethodsNow()
+        deepFreeze.harden(
+            resolved.associate { (key, pair) -> key to pair.second },
+            skipBackground = resolved.filter { (key, pair) ->
+                pair.first == FreezeMethod.SUSPEND || plan[key] == FreezeMethod.SUSPEND
+            }.mapTo(mutableSetOf()) { it.first },
+        )
+        val channels = prefs.freezeChannelsNow()
+        fun allowed(method: FreezeMethod, executor: FreezeExecutor): Boolean =
+            executor in FreezeRoute.executors(method, channels[method] ?: FreezeChannel.AUTO)
         val done = mutableSetOf<String>()
         if (policy.active) {
             val ownerDone = withContext(Dispatchers.IO) {
                 resolved.mapNotNull { (key, pair) ->
                     val (method, target) = pair
+                    if (!allowed(method, FreezeExecutor.POLICY)) return@mapNotNull null
                     if (policy.freeze(target.packageName, method, target.userId) == true) key else null
                 }
             }
             done += ownerDone
         }
-        if (dhizuku.active) {
-            val dhizukuDone = withContext(Dispatchers.IO) {
-                resolved.mapNotNull { (key, pair) ->
-                    if (key in done) return@mapNotNull null
-                    val (method, target) = pair
-                    if (dhizuku.freeze(target.packageName, method, target.userId) == true) {
-                        key
-                    } else {
-                        null
-                    }
-                }
-            }
-            done += dhizukuDone
-        }
         val canHide = binder.available() && binder.canHide()
         val binderable = resolved.filter { (key, pair) ->
-            key !in done && (pair.first != FreezeMethod.HIDE || canHide)
+            key !in done &&
+                allowed(pair.first, FreezeExecutor.BINDER) &&
+                (pair.first != FreezeMethod.HIDE || canHide)
         }
         if (binder.available() && binderable.isNotEmpty()) {
             val results = withContext(Dispatchers.IO) {
@@ -2191,10 +2468,25 @@ class FreezeManager(private val context: Context, private val prefs: Prefs) {
             )
             done += entries.indices.filter { answers.getOrNull(it) == true }.map { entries[it].first }
         }
-        val hiding = resolved.filter { it.first !in done && it.second.first == FreezeMethod.HIDE }
-        if (hiding.isNotEmpty() && shell.rootAvailable()) shellRun(hiding, root = true)
-        val left = resolved.filter { it.first !in done }
+        // Root is asked for the methods that picked it, and for hiding under Auto, where a
+        // plain shell cannot do the job. An explicit Shizuku channel is left to the binder;
+        // a failure there is reported, not quietly rerouted.
+        val rootShell = resolved.filter { (key, pair) ->
+            key !in done && allowed(pair.first, FreezeExecutor.ROOT_SHELL)
+        }
+        if (rootShell.isNotEmpty() && shell.rootAvailable()) shellRun(rootShell, root = true)
+        val left = resolved.filter { (key, pair) ->
+            key !in done && allowed(pair.first, FreezeExecutor.SHELL)
+        }
         if (left.isNotEmpty()) shellRun(left, root = null)
+        // A row that did not freeze must not keep restrictions meant for a frozen app. Rows
+        // already on the applied record stay hardened: they are still asleep.
+        val failed = resolved.map { it.first }.toSet() - done
+        if (failed.isNotEmpty()) {
+            val applied = prefs.freezeAppliedNow()
+            val rollback = failed.filterNot { it in applied }.toSet()
+            if (rollback.isNotEmpty()) deepFreeze.release(rollback)
+        }
         return done
     }
 
@@ -2222,21 +2514,16 @@ class FreezeManager(private val context: Context, private val prefs: Prefs) {
             .filterNot { it.first in locked }
             .mapNotNull { (key, method) -> targetOf(key)?.let { key to (method to it) } }
         if (resolved.isEmpty()) return emptySet()
+        val keys = resolved.mapTo(mutableSetOf()) { it.first }
+        // Network first: an app must never wake up offline. The app-ops go back after the
+        // lift, because the freeze method's own `allow` would overwrite an earlier restore.
+        deepFreeze.releaseNetwork(keys)
         var states = withContext(Dispatchers.IO) { FreezeSnapshot.read(context) }
         if (policy.active) {
             withContext(Dispatchers.IO) {
                 resolved.map { (_, pair) ->
                     val target = pair.second
                     async { policy.unfreeze(target.packageName, target.userId) }
-                }.awaitAll()
-            }
-            states = withContext(Dispatchers.IO) { FreezeSnapshot.read(context) }
-        }
-        if (dhizuku.active) {
-            withContext(Dispatchers.IO) {
-                resolved.map { (_, pair) ->
-                    val target = pair.second
-                    async { dhizuku.unfreeze(target.packageName, target.userId) }
                 }.awaitAll()
             }
             states = withContext(Dispatchers.IO) { FreezeSnapshot.read(context) }
@@ -2257,7 +2544,7 @@ class FreezeManager(private val context: Context, private val prefs: Prefs) {
             }
             states = withContext(Dispatchers.IO) { FreezeSnapshot.read(context) }
         }
-        val canHide = policy.active || dhizuku.active || (binder.available() && binder.canHide())
+        val canHide = policy.active || (binder.available() && binder.canHide())
         var pending = withContext(Dispatchers.IO) {
             resolved.filter { (_, pair) ->
                 val (method, target) = pair
@@ -2284,14 +2571,33 @@ class FreezeManager(private val context: Context, private val prefs: Prefs) {
                 root = if (shell.rootAvailable()) true else null,
             )
         }
+        // A pause recorded under the other identity is invisible to the command above. Root
+        // can still lift it by running the command as the shell uid.
+        if (pending.isNotEmpty() && shell.rootAvailable()) {
+            pending = shellLift(pending, perMethod = false, root = true, asShell = true)
+        }
         val failed = pending.mapTo(mutableSetOf()) { it.first }
-        return resolved.map { it.first }.filterNot { it in failed }.toSet()
+        val done = resolved.map { it.first }.filterNot { it in failed }.toSet()
+        if (done.isNotEmpty()) deepFreeze.releaseOps(done)
+        // Still frozen: give back what the network release took away above.
+        if (failed.isNotEmpty()) {
+            deepFreeze.harden(
+                resolved.filter { it.first in failed }
+                    .associate { (key, pair) -> key to pair.second },
+                skipBackground = resolved.filter {
+                    it.first in failed && it.second.first == FreezeMethod.SUSPEND
+                }.mapTo(mutableSetOf()) { it.first },
+            )
+        }
+        return done
     }
 
     private suspend fun shellLift(
         pending: List<Pair<String, FreezeMethod?>>,
         perMethod: Boolean,
         root: Boolean?,
+        /** Runs each unsuspend as the shell uid instead of the caller this channel has. */
+        asShell: Boolean = false,
     ): List<Pair<String, FreezeMethod?>> {
         val resolved = pending.mapNotNull { (key, method) ->
             targetOf(key)?.let { key to (method to it) }
@@ -2300,13 +2606,14 @@ class FreezeManager(private val context: Context, private val prefs: Prefs) {
         val answers = shell.runGroups(
             resolved.map { (_, pair) ->
                 val (method, target) = pair
-                if (perMethod && method != null) {
-                    FreezeCommands.unfreeze(target.packageName, method, target.userId)
-                } else {
-                    FreezeCommands.unfreezeEverything(target.packageName, target.userId)
+                when {
+                    asShell -> FreezeCommands.unfreezeAsShell(target.packageName, target.userId)
+                    perMethod && method != null ->
+                        FreezeCommands.unfreeze(target.packageName, method, target.userId)
+                    else -> FreezeCommands.unfreezeEverything(target.packageName, target.userId)
                 }
             },
-            root = root,
+            root = if (asShell) true else root,
         )
         val states = withContext(Dispatchers.IO) { FreezeSnapshot.read(context) }
         return withContext(Dispatchers.IO) {
@@ -2456,12 +2763,14 @@ object FreezePlanFile {
     data class Entry(val method: FreezeMethod, val label: String?)
 
     /**
-     * The whole file: the list plus which keys are pinned. Version 1 had no pins, so a file
-     * from an older build decodes to an empty pinned set rather than being refused.
+     * The whole file: the list, which keys are pinned, and which are permanent. Version 1
+     * had no pins; version 2 had no permanent flag. Both decode with what was absent left
+     * empty rather than being refused.
      */
     data class Plan(
         val entries: Map<String, Entry>,
         val pinned: Set<String> = emptySet(),
+        val permanent: Set<String> = emptySet(),
     ) {
         /** Kept so a caller that only wants the list reads the same as before. */
         val keys: Set<String> get() = entries.keys
@@ -2471,6 +2780,7 @@ object FreezePlanFile {
         plan: Map<String, FreezeMethod>,
         rows: Map<String, FreezeRow>,
         pinned: Set<String> = emptySet(),
+        permanent: Set<String> = emptySet(),
     ): String {
         val apps = org.json.JSONArray()
         plan.forEach { (key, method) ->
@@ -2482,13 +2792,17 @@ object FreezePlanFile {
                 }
             )
         }
-        val pinnedArray = org.json.JSONArray()
-        // A pin only means something for a key the file actually carries.
-        pinned.filter { it in plan }.sorted().forEach { pinnedArray.put(it) }
+        fun keys(values: Set<String>): org.json.JSONArray {
+            val array = org.json.JSONArray()
+            // A flag only means something for a key the file actually carries.
+            values.filter { it in plan }.sorted().forEach { array.put(it) }
+            return array
+        }
         return org.json.JSONObject()
             .put("version", VERSION)
             .put("apps", apps)
-            .put("pinned", pinnedArray)
+            .put("pinned", keys(pinned))
+            .put("permanent", keys(permanent))
             .toString()
     }
 
@@ -2523,18 +2837,23 @@ object FreezePlanFile {
         }
         // Absent in version 1, which is exactly what "no pins" looked like there.
         val pinnedArray = root.optJSONArray("pinned") ?: org.json.JSONArray()
-        val pinned = buildSet {
-            for (index in 0 until minOf(pinnedArray.length(), MAX_ENTRIES)) {
-                val key = pinnedArray.optString(index)
-                // A pin for anything the file does not list would be a ghost exemption.
+        fun readSet(array: org.json.JSONArray): Set<String> = buildSet {
+            for (index in 0 until minOf(array.length(), MAX_ENTRIES)) {
+                val key = array.optString(index)
+                // A flag for anything the file does not list would be a ghost exemption.
                 if (key in entries) add(key)
             }
         }
-        Plan(entries, pinned)
+        Plan(
+            entries,
+            readSet(pinnedArray),
+            // Absent before version 3: those files simply had no permanent rows.
+            readSet(root.optJSONArray("permanent") ?: org.json.JSONArray()),
+        )
     }.getOrNull()
 
     /** The newest format this build writes; [MIN_VERSION] is the oldest it still reads. */
-    private const val VERSION = 2
+    private const val VERSION = 3
     private const val MIN_VERSION = 1
     private const val MAX_FILE_CHARS = 1_000_000
     private const val MAX_ENTRIES = 5_000
@@ -2564,6 +2883,8 @@ object FreezeBackup {
         val locked: Set<String> = emptySet(),
         /** Keys a bulk lift must leave frozen, so the pin survives a reinstall too. */
         val pinned: Set<String> = emptySet(),
+        /** Keys only a single unfreeze may lift, restored so a reinstall keeps them asleep. */
+        val permanent: Set<String> = emptySet(),
     )
 
     fun encode(snapshot: Snapshot): String {
@@ -2592,6 +2913,8 @@ object FreezeBackup {
         val pinned = org.json.JSONArray()
         // Only a key the backup also lists: a pin with no list entry is unreadable anyway.
         snapshot.pinned.filter { validKey(it) && it in snapshot.methods }.forEach { pinned.put(it) }
+        val permanent = org.json.JSONArray()
+        snapshot.permanent.filter { validKey(it) && it in snapshot.methods }.forEach { permanent.put(it) }
         return org.json.JSONObject()
             .put("version", VERSION)
             .put("firstInstall", snapshot.firstInstallTime)
@@ -2603,14 +2926,15 @@ object FreezeBackup {
             .put("rows", rows)
             .put("locked", locked)
             .put("pinned", pinned)
+            .put("permanent", permanent)
             .toString()
     }
 
-    /** Null for anything that is not a backup this build wrote. */
+    /** Null for anything that is not a backup this build wrote or still reads. */
     fun decode(text: String): Snapshot? = runCatching {
         if (text.length > MAX_FILE_CHARS) return null
         val root = org.json.JSONObject(text)
-        if (root.optInt("version") != VERSION) return null
+        if (root.optInt("version") !in MIN_VERSION..VERSION) return null
         val methods = root.optJSONObject("methods") ?: org.json.JSONObject()
         if (methods.length() > MAX_ENTRIES) return null
         val decodedMethods = buildMap {
@@ -2662,6 +2986,13 @@ object FreezeBackup {
                 if (key in decodedMethods) add(key)
             }
         }
+        val permanentArray = root.optJSONArray("permanent") ?: org.json.JSONArray()
+        val decodedPermanent = buildSet {
+            for (index in 0 until minOf(permanentArray.length(), MAX_ENTRIES)) {
+                val key = permanentArray.optString(index)
+                if (key in decodedMethods) add(key)
+            }
+        }
         Snapshot(
             firstInstallTime = root.optLong("firstInstall", 0L),
             enabled = root.optBoolean("enabled", true),
@@ -2672,6 +3003,7 @@ object FreezeBackup {
             rows = decodedRows,
             locked = decodedLocked,
             pinned = decodedPinned,
+            permanent = decodedPermanent,
         )
     }.getOrNull()
 
@@ -2695,7 +3027,8 @@ object FreezeBackup {
         return key.substring(slash + 1).substringBefore('|').isNotEmpty()
     }
 
-    private const val VERSION = 1
+    private const val VERSION = 2
+    private const val MIN_VERSION = 1
     private const val MAX_FILE_CHARS = 1_000_000
     private const val MAX_ENTRIES = 5_000
     private const val MAX_LABEL = 120

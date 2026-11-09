@@ -177,10 +177,15 @@ enum class AzStripSide { LEFT, RIGHT, BOTH }
 enum class HapticFeedback { OFF, LIGHT, MEDIUM, STRONG }
 
 /** Whether the freeze screen is showing user apps or system apps. */
-enum class FreezeSourceFilter { USER, SYSTEM }
+/**
+ * Which screen of rows the freeze list is showing: the main profile's own apps, its system
+ * apps, or everything that lives in another profile. Three exclusive buckets, so every row
+ * the app can freeze is reachable from exactly one of them.
+ */
+enum class FreezeSourceFilter { USER, SYSTEM, OTHER_PROFILE }
 
-/** The second freeze-screen filter: everything, or only what is frozen, or only what is not. */
-enum class FreezeStateFilter { ALL, FROZEN, UNFROZEN }
+/** The second freeze-screen filter: everything, frozen, awake, or only the permanent rows. */
+enum class FreezeStateFilter { ALL, FROZEN, UNFROZEN, PERMANENT }
 
 /** How the freeze screen orders what it shows. */
 enum class FreezeSort {
@@ -238,12 +243,19 @@ private const val EXPORT_FORMAT = 1
 /** A minute of screen-off before the automatic freeze runs, until the user says otherwise. */
 private const val DEFAULT_FREEZE_DELAY_SECONDS = 60
 
+/** The range developer mode may fake the screen density to, in percent. */
+const val MIN_DEV_SCALE = 70
+const val MAX_DEV_SCALE = 150
+
 /** The backup's language entry, which lives outside the store — see exportJson. */
 private const val PREF_LANGUAGE = "language"
 
 /** Store keys that are modes, not settings, and must never travel in a backup. */
 private val NEVER_EXPORT = setOf(
     "screenshot_mode",
+    // A debugging lens on this phone's screen, not a preference: restoring it elsewhere would
+    // make the launcher look wrong on a device that never asked for it.
+    "dev_scale_percent",
     // Records of what this device has already asked the release page and been told. A setting
     // moved to another phone says nothing about that phone's build, so restoring them there
     // would suppress an update prompt that is still owed.
@@ -259,6 +271,14 @@ private val NEVER_EXPORT = setOf(
     // A pin names a row on this device's freeze list, and the list itself is not exported
     // here. The freeze list's own export carries pins; a settings backup must not.
     "freeze_pinned",
+    // Which rows are permanent is the same kind of device fact, and travels with the freeze
+    // list's own export, not with a settings backup.
+    "freeze_permanent",
+    // A channel preference names a privilege this phone happens to have; restoring it on a
+    // phone with a different manager would grey out the very method it is meant to speed up.
+    "freeze_channels_json",
+    // Whether the one-time pin-to-permanent migration has run belongs to this install.
+    "freeze_permanent_migrated",
     // What the rows were called and which activity they launched: of this device too, and the
     // list itself has its own export that carries what a new phone needs.
     "freeze_labels",
@@ -416,6 +436,9 @@ class Prefs(private val context: Context) {
         val FOCUS = stringPreferencesKey("focus_json")
         val DIM_PAUSED_APPS = booleanPreferencesKey("dim_paused_apps")
         val SCREENSHOT_MODE = booleanPreferencesKey("screenshot_mode")
+        // Developer mode only: the whole UI at a made-up density, so one phone can stand in
+        // for a smaller or larger one. 100 is off.
+        val DEV_SCALE_PERCENT = intPreferencesKey("dev_scale_percent")
         val AUTO_DARK = booleanPreferencesKey("auto_dark")
         val NIGHT_START_HOUR = intPreferencesKey("night_start_hour")
         val NIGHT_END_HOUR = intPreferencesKey("night_end_hour")
@@ -461,6 +484,12 @@ class Prefs(private val context: Context) {
         val UPDATE_CONSENT = intPreferencesKey("update_consent")
         val LAST_UPDATE_PROMPT = longPreferencesKey("last_update_prompt")
         val FREEZE_ENABLED = booleanPreferencesKey("freeze_enabled")
+        // The hardening layer over freezing: network, background, notifications and the rest.
+        // Off by default, and a shell channel is required to turn it on.
+        val DEEP_FREEZE = booleanPreferencesKey("deep_freeze")
+        // What has to be put back for each hardened row, as JSON. Written after the commands,
+        // so a crash mid-freeze cannot claim an undo that was never applied.
+        val DEEP_FREEZE_JOURNAL = stringPreferencesKey("deep_freeze_journal")
         // Off by default. The external doors (broadcast, deluge:// link) are exported, so
         // without this switch and the token below any installed app or web page could lift
         // the whole list. Kept apart from the freeze switch: automation is opt-in.
@@ -471,6 +500,13 @@ class Prefs(private val context: Context) {
         // Keys that Unfreeze all must leave frozen. Kept apart from the list: being on it says
         // nothing about whether a bulk lift is allowed to touch the app.
         val FREEZE_PINNED = stringSetPreferencesKey("freeze_pinned")
+        // Rows only a single unfreeze may lift. Replaces the old pin's hidden meaning.
+        val FREEZE_PERMANENT = stringSetPreferencesKey("freeze_permanent")
+        val FREEZE_PERMANENT_MIGRATED = booleanPreferencesKey("freeze_permanent_migrated")
+        // One channel per method, as JSON: a method name cannot be a DataStore key.
+        val FREEZE_CHANNELS = stringPreferencesKey("freeze_channels_json")
+        // The method a row joins the list with when the page adds it without asking.
+        val FREEZE_DEFAULT_METHOD = stringPreferencesKey("freeze_default_method")
         val FREEZE_LABELS = stringPreferencesKey("freeze_labels")
         val FREEZE_COMPONENTS = stringPreferencesKey("freeze_components")
         val FREEZE_PROTECT = booleanPreferencesKey("freeze_protect")
@@ -666,6 +702,34 @@ class Prefs(private val context: Context) {
     suspend fun freezeEnabledNow(): Boolean = freezeEnabled.first()
 
     /**
+     * Whether frozen apps are hardened as well as frozen.
+     *
+     * Not a freeze method: it is a layer over whichever method a row uses. Off by default,
+     * and turning it off puts every hardened row back without freezing anything.
+     */
+    val deepFreezeEnabled: Flow<Boolean> =
+        data.map { it[Keys.DEEP_FREEZE] ?: false }.distinctUntilChanged()
+
+    suspend fun deepFreezeEnabledNow(): Boolean = deepFreezeEnabled.first()
+
+    suspend fun setDeepFreezeEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.DEEP_FREEZE] = enabled }
+    }
+
+    /** The undo record for deep freeze, as JSON written by [DeepFreezeJournal]. */
+    val deepFreezeJournal: Flow<String> =
+        data.map { it[Keys.DEEP_FREEZE_JOURNAL] ?: "" }.distinctUntilChanged()
+
+    suspend fun deepFreezeJournalNow(): String = deepFreezeJournal.first()
+
+    suspend fun setDeepFreezeJournal(json: String) {
+        context.dataStore.edit {
+            if (json.isBlank()) it.remove(Keys.DEEP_FREEZE_JOURNAL)
+            else it[Keys.DEEP_FREEZE_JOURNAL] = json
+        }
+    }
+
+    /**
      * Whether the external doors accept commands at all. Off unless the user turned it on in
      * settings, which is what keeps a `deluge://` link from being a one-tap freeze button on
      * any web page.
@@ -742,6 +806,85 @@ class Prefs(private val context: Context) {
         data.map { it[Keys.FREEZE_PINNED] ?: emptySet() }.distinctUntilChanged()
 
     suspend fun freezePinnedNow(): Set<String> = freezePinned.first()
+
+    /**
+     * Rows that only a single unfreeze may lift.
+     *
+     * A permanent row is still an ordinary list row: the next trigger freezes it again after
+     * a manual thaw, and marking it permanent does not freeze it now. The flag only narrows
+     * which unlocks are allowed to touch it — bulk lifts, folder lifts, locks and the rule
+     * engine skip it, while one row, a handover and turning the feature off do not.
+     */
+    val freezePermanent: Flow<Set<String>> =
+        data.map { it[Keys.FREEZE_PERMANENT] ?: emptySet() }.distinctUntilChanged()
+
+    suspend fun freezePermanentNow(): Set<String> = freezePermanent.first()
+
+    /** Marks or unmarks one row; a row leaving the list also drops its flag. */
+    suspend fun setFreezePermanent(key: String, permanent: Boolean) {
+        context.dataStore.edit { pref ->
+            val current = pref[Keys.FREEZE_PERMANENT] ?: emptySet()
+            pref[Keys.FREEZE_PERMANENT] = if (permanent) current + key else current - key
+        }
+    }
+
+    /** Replaces the whole set, for a caller that already knows the batch it wants. */
+    suspend fun setFreezePermanentKeys(keys: Set<String>) {
+        context.dataStore.edit { pref -> pref[Keys.FREEZE_PERMANENT] = keys }
+    }
+
+    /** Adds flags in one transaction, so a concurrent toggle is not lost. */
+    suspend fun addFreezePermanentKeys(keys: Set<String>) {
+        if (keys.isEmpty()) return
+        context.dataStore.edit { pref ->
+            pref[Keys.FREEZE_PERMANENT] = (pref[Keys.FREEZE_PERMANENT] ?: emptySet()) + keys
+        }
+    }
+
+    /**
+     * The privileged identity each freeze method should use.
+     *
+     * Absent means [FreezeChannel.AUTO]: the old pick-the-fastest-that-works order. Unreadable
+     * entries are dropped rather than failing the read, so a downgrade cannot wedge the page.
+     */
+    val freezeChannels: Flow<Map<FreezeMethod, FreezeChannel>> = data.map { pref ->
+        jsonToMap(pref[Keys.FREEZE_CHANNELS]).mapNotNull { (name, value) ->
+            val method = runCatching { FreezeMethod.valueOf(name) }.getOrNull() ?: return@mapNotNull null
+            val channel = runCatching { FreezeChannel.valueOf(value) }.getOrNull() ?: return@mapNotNull null
+            method to channel
+        }.toMap()
+    }.distinctUntilChanged()
+
+    suspend fun freezeChannelsNow(): Map<FreezeMethod, FreezeChannel> = freezeChannels.first()
+
+    /**
+     * The method a new row joins with. Null means none: the page asks the user to choose one
+     * the first time a switch is turned on, instead of silently picking a method they did not
+     * see.
+     */
+    val freezeDefaultMethod: Flow<FreezeMethod?> = data.map { pref ->
+        pref[Keys.FREEZE_DEFAULT_METHOD]
+            ?.let { name -> runCatching { FreezeMethod.valueOf(name) }.getOrNull() }
+    }.distinctUntilChanged()
+
+    suspend fun freezeDefaultMethodNow(): FreezeMethod? = freezeDefaultMethod.first()
+
+    /** Null clears the default, so the next new row asks again. */
+    suspend fun setFreezeDefaultMethod(method: FreezeMethod?) {
+        context.dataStore.edit { pref ->
+            if (method == null) pref.remove(Keys.FREEZE_DEFAULT_METHOD)
+            else pref[Keys.FREEZE_DEFAULT_METHOD] = method.name
+        }
+    }
+
+    /** Sets one method's channel; [channel] null removes the override and means auto. */
+    suspend fun setFreezeChannel(method: FreezeMethod, channel: FreezeChannel?) {
+        context.dataStore.edit { pref ->
+            val current = jsonToMap(pref[Keys.FREEZE_CHANNELS]).toMutableMap()
+            if (channel == null) current.remove(method.name) else current[method.name] = channel.name
+            pref[Keys.FREEZE_CHANNELS] = mapToJson(current)
+        }
+    }
 
     /**
      * What each listed app was called and which activity it launched when it joined the list.
@@ -1362,6 +1505,25 @@ class Prefs(private val context: Context) {
     val screenshotMode: Flow<Boolean> =
         data.map { it[Keys.SCREENSHOT_MODE] ?: false }.distinctUntilChanged()
 
+    /**
+     * Developer mode's fake screen density, as a percentage of the real one.
+     *
+     * 100 is the device as it is. Below 100 the screen holds more dp and reads as a larger
+     * phone; above 100 it holds fewer and reads as a smaller one. Only developer mode may set
+     * it, and leaving developer mode puts it back to 100.
+     */
+    val devScalePercent: Flow<Int> =
+        data.map { (it[Keys.DEV_SCALE_PERCENT] ?: 100).coerceIn(MIN_DEV_SCALE, MAX_DEV_SCALE) }
+            .distinctUntilChanged()
+
+    suspend fun devScalePercentNow(): Int = devScalePercent.first()
+
+    suspend fun setDevScalePercent(percent: Int) {
+        context.dataStore.edit {
+            it[Keys.DEV_SCALE_PERCENT] = percent.coerceIn(MIN_DEV_SCALE, MAX_DEV_SCALE)
+        }
+    }
+
     /** Dark theme on a nightly schedule instead of following the system. */
     val autoDark: Flow<Boolean> =
         data.map { it[Keys.AUTO_DARK] ?: false }.distinctUntilChanged()
@@ -1711,6 +1873,9 @@ class Prefs(private val context: Context) {
             current.remove(packageName)
             pref[Keys.FREEZE_METHODS] = mapToJson(current)
             pref[Keys.FREEZE_APPLIED] = (pref[Keys.FREEZE_APPLIED] ?: emptySet()) - packageName
+            // A permanent flag on a row that left the list would name nothing and would
+            // exempt the app if it were ever listed again.
+            pref[Keys.FREEZE_PERMANENT] = (pref[Keys.FREEZE_PERMANENT] ?: emptySet()) - packageName
             // A pin on an app that left the list would name nothing and, worse, resurrect
             // the app's exemption if it were ever listed again.
             pref[Keys.FREEZE_PINNED] = (pref[Keys.FREEZE_PINNED] ?: emptySet()) - packageName
@@ -1731,6 +1896,7 @@ class Prefs(private val context: Context) {
             packages.forEach { current.remove(it) }
             pref[Keys.FREEZE_METHODS] = mapToJson(current)
             pref[Keys.FREEZE_APPLIED] = (pref[Keys.FREEZE_APPLIED] ?: emptySet()) - packages.toSet()
+            pref[Keys.FREEZE_PERMANENT] = (pref[Keys.FREEZE_PERMANENT] ?: emptySet()) - packages.toSet()
             pref[Keys.FREEZE_PINNED] = (pref[Keys.FREEZE_PINNED] ?: emptySet()) - packages.toSet()
             listOf(Keys.FREEZE_LABELS, Keys.FREEZE_COMPONENTS).forEach { key ->
                 pref[key] = mapToJson(
@@ -1747,6 +1913,8 @@ class Prefs(private val context: Context) {
                 pref.remove(Keys.FREEZE_METHODS)
                 pref.remove(Keys.FREEZE_APPLIED)
                 pref.remove(Keys.FREEZE_PINNED)
+                pref.remove(Keys.FREEZE_PERMANENT)
+                pref.remove(Keys.FREEZE_CHANNELS)
                 pref.remove(Keys.FREEZE_LABELS)
                 pref.remove(Keys.FREEZE_COMPONENTS)
             } else {
@@ -1766,6 +1934,11 @@ class Prefs(private val context: Context) {
                     (pref[Keys.FREEZE_APPLIED] ?: emptySet()).filterNot { it in except }.toSet()
                 pref[Keys.FREEZE_PINNED] =
                     (pref[Keys.FREEZE_PINNED] ?: emptySet()).filterNot { it in except }.toSet()
+                pref[Keys.FREEZE_PERMANENT] =
+                    (pref[Keys.FREEZE_PERMANENT] ?: emptySet()).filterNot { it in except }.toSet()
+                // Turning the feature off forgets the channel preference as well: it is only
+                // meaningful while there is a list to freeze.
+                pref.remove(Keys.FREEZE_CHANNELS)
                 pref[Keys.FREEZE_LABELS] = mapToJson(labels)
                 pref[Keys.FREEZE_COMPONENTS] = mapToJson(components)
             }
@@ -1848,6 +2021,33 @@ class Prefs(private val context: Context) {
             if (plan.isEmpty()) return@edit
             val lifted = pref[stringSetPreferencesKey("freeze_lifted")] ?: emptySet()
             pref[Keys.FREEZE_APPLIED] = plan - lifted
+            wrote = true
+        }
+        return wrote
+    }
+
+    /**
+     * One-time: turns the old pins into the permanent flag.
+     *
+     * The pin used to mean "Unfreeze all must skip this" as well as "there is a shortcut".
+     * Bulk lifts honour the permanent flag now, so the users who relied on the old behaviour
+     * have to keep it across this upgrade. Pins stay: they are the shortcut's record. The
+     * marker is written even when there is nothing to seed, or the first pin added after this
+     * build would silently become permanent.
+     */
+    suspend fun migrateFreezePermanent(): Boolean {
+        var wrote = false
+        context.dataStore.edit { pref ->
+            if (pref[Keys.FREEZE_PERMANENT_MIGRATED] == true) return@edit
+            val methods = jsonToMap(pref[Keys.FREEZE_METHODS]).mapNotNull { (key, name) ->
+                runCatching { FreezeMethod.valueOf(name) }.getOrNull()?.let { key to it }
+            }.toMap()
+            pref[Keys.FREEZE_PERMANENT] = FreezePermanent.seed(
+                pinned = pref[Keys.FREEZE_PINNED] ?: emptySet(),
+                methods = methods,
+                existing = pref[Keys.FREEZE_PERMANENT] ?: emptySet(),
+            )
+            pref[Keys.FREEZE_PERMANENT_MIGRATED] = true
             wrote = true
         }
         return wrote
@@ -2606,7 +2806,11 @@ class Prefs(private val context: Context) {
     }
 
     suspend fun setScreenshotMode(v: Boolean) {
-        context.dataStore.edit { it[Keys.SCREENSHOT_MODE] = v }
+        context.dataStore.edit { pref ->
+            pref[Keys.SCREENSHOT_MODE] = v
+            // Leaving developer mode must not leave the launcher looking like another phone.
+            if (!v) pref[Keys.DEV_SCALE_PERCENT] = 100
+        }
     }
 
     suspend fun setAutoDark(v: Boolean) {

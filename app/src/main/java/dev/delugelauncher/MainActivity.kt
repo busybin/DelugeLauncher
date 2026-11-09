@@ -30,10 +30,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowCompat
 import dev.delugelauncher.data.AppFont
+import dev.delugelauncher.data.DevScale
 import dev.delugelauncher.data.FocusSession
 import dev.delugelauncher.data.ColorSchemeChoice
 import dev.delugelauncher.data.IconShape
@@ -134,6 +137,7 @@ class MainActivity : ComponentActivity() {
             val hideStatusBar by app.prefs.hideStatusBar.collectAsState(initial = false)
             val hideStatusBarAppList by app.prefs.hideStatusBarAppList.collectAsState(initial = false)
             val screenshotMode by app.prefs.screenshotMode.collectAsState(initial = false)
+            val devScalePercent by app.prefs.devScalePercent.collectAsState(initial = 100)
             val peekSeconds by app.prefs.statusBarPeekSeconds.collectAsState(initial = 5)
             // A short pull-down peeks the status bar, then it slides away again.
             var statusBarPeek by remember { mutableStateOf(false) }
@@ -226,6 +230,19 @@ class MainActivity : ComponentActivity() {
             }
 
             val focus by app.prefs.focus.collectAsState(initial = FocusSession())
+            // Developer mode's fake screen size. Everything is laid out in dp, so scaling the
+            // density is what makes one phone stand in for another; 100 is no change at all.
+            val baseDensity = LocalDensity.current
+            val devDensity = remember(baseDensity, devScalePercent) {
+                if (devScalePercent == 100) {
+                    baseDensity
+                } else {
+                    Density(
+                        density = DevScale.density(baseDensity.density, devScalePercent),
+                        fontScale = baseDensity.fontScale,
+                    )
+                }
+            }
             DelugeTheme(
                 font = font,
                 fontFile = fontFile,
@@ -235,6 +252,7 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(
                     LocalIconConfig provides iconConfig,
                     LocalLockedApps provides lockedApps,
+                    LocalDensity provides devDensity,
                 ) {
                     Box(Modifier.fillMaxSize()) {
                         DelugeNavHost(
@@ -425,8 +443,8 @@ class MainActivity : ComponentActivity() {
                     result.noAccess -> getString(R.string.freeze_needs_access)
                     result.failed > 0 ->
                         getString(R.string.unfreeze_many_partial, result.done, result.failed)
-                    result.kept > 0 ->
-                        getString(R.string.freeze_unfrozen_pinned, result.done, result.kept)
+                    result.keptPermanent > 0 ->
+                        getString(R.string.freeze_unfrozen_pinned, result.done, result.keptPermanent)
                     else -> getString(R.string.freeze_all_done)
                 }
             }

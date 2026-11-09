@@ -1436,7 +1436,7 @@ class AppRepository(
         val state = prefs.limitFrozenNow()
         val due = state.dueOn(localDay())
         if (due.isEmpty()) return@withContext
-        val lifted = due.filter { runCatching { freezeManager.unfreezeKey(it) }.getOrNull() == FreezeOutcome.DONE }
+        val lifted = due.filter { runCatching { freezeManager.unfreezeKey(it, keepPermanent = true) }.getOrNull() == FreezeOutcome.DONE }
         // A failed lift must keep its record: forgetting it here leaves the app frozen with
         // no screen that knows why. A rule that still wants it asleep will freeze it again on
         // the next watcher pass.

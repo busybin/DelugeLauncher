@@ -37,12 +37,11 @@ class HandoverManager(
             frozenNow = prefs.freezeAppliedNow(),
             lockedNow = prefs.lockedAppsNow(),
         )
-        // Apps the owner keeps frozen on purpose stay frozen across a handover too: the guest
-        // never saw them, and putting the phone back must not thaw what was deliberately out.
-        val pinned = prefs.freezePinnedNow()
+        // Exit restores the state the handover found: an app that was already asleep stays
+        // asleep, one the handover froze comes back. A permanent row is no exception here —
+        // a handover is one of the two lifts allowed to touch it.
         var lifted = 0
         for (key in exit.thaw) {
-            if (key in pinned) continue
             if (freeze.unfreezeKey(key) == FreezeOutcome.DONE) lifted++
         }
         prefs.setHandover(HandoverState())

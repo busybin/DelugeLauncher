@@ -185,6 +185,8 @@ class SettingsActionsA(
     val onSetFavoritesSource: (FavoritesSource) -> Unit,
     val onSetFrequentCount: (Int) -> Unit,
     val onSetScreenshotMode: (Boolean) -> Unit,
+    /** Developer mode's fake screen density, in percent; 100 is the device as it is. */
+    val onSetDevScalePercent: (Int) -> Unit,
     val onSetIconPack: (String?) -> Unit,
     val onSetShowAppIcons: (Boolean) -> Unit,
     val onSetIconSize: (Int) -> Unit,

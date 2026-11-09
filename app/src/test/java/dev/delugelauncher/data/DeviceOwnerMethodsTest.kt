@@ -65,33 +65,6 @@ class DeviceOwnerMethodsTest {
     }
 
     @Test
-    fun `a dhizuku owner adds suspend and hide, not a shell`() {
-        val status = FreezeStatus(
-            checked = true,
-            access = FreezeAccess.DHIZUKU,
-            dhizukuInstalled = true,
-            dhizukuPermission = true,
-            dhizukuDelegated = true,
-        )
-        assertTrue(status.supports(FreezeMethod.SUSPEND))
-        assertTrue(status.supports(FreezeMethod.HIDE))
-        assertFalse(status.supports(FreezeMethod.DISABLE))
-        assertFalse(status.supports(FreezeMethod.STOP))
-    }
-
-    @Test
-    fun `dhizuku without the delegated scope adds nothing`() {
-        val status = FreezeStatus(
-            checked = true,
-            access = FreezeAccess.NONE,
-            dhizukuInstalled = true,
-            dhizukuPermission = true,
-        )
-        assertFalse(status.supports(FreezeMethod.SUSPEND))
-        assertFalse(status.supports(FreezeMethod.HIDE))
-    }
-
-    @Test
     fun `no access supports nothing`() {
         val status = FreezeStatus(checked = true, access = FreezeAccess.NONE)
         FreezeMethod.entries.forEach { assertFalse(it.name, status.supports(it)) }

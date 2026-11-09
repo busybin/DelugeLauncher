@@ -122,6 +122,7 @@ import dev.delugelauncher.ui.common.LaunchOrigin
 import dev.delugelauncher.ui.common.LockCapabilityDialog
 import dev.delugelauncher.ui.common.PrivateSpaceProtectDialog
 import dev.delugelauncher.ui.common.rememberAppLockRequest
+import dev.delugelauncher.ui.common.rememberUninstallGuard
 import dev.delugelauncher.ui.common.ScreenshotDisguise
 import dev.delugelauncher.ui.applist.buildAppListModel
 import dev.delugelauncher.ui.applist.edgeZoneWidth
@@ -247,6 +248,9 @@ fun HomeRoute(
     disguiseNames: Map<String, String>,
 ) {
     val context = LocalContext.current
+    // An uninstall of the app that lends Deluge its freeze power asks first; everything else
+    // goes straight to the system uninstaller as before.
+    val uninstallGuard = rememberUninstallGuard { app.appRepository.uninstall(it) }
     // Read here because the models are built off the main thread, where a string resource
     // cannot be asked for.
     val privateSectionLabel = stringResource(R.string.applist_private_space_section)
@@ -1149,7 +1153,7 @@ fun HomeRoute(
                     if (app.appRepository.removeFromMainProfile(entry.packageName)) {
                         applyProtectStep(entry, ProtectStep.DONE)
                     } else {
-                        app.appRepository.uninstall(entry)
+                        uninstallGuard.request(context, entry)
                     }
                 }
             }
@@ -1455,10 +1459,10 @@ fun HomeRoute(
                     context.getString(R.string.unfreeze_many_partial, result.done, result.failed),
                     long = true,
                 )
-            } else if (result.kept > 0) {
+            } else if (result.keptPermanent > 0) {
                 FreezeToast.result(
                     context,
-                    context.getString(R.string.freeze_unfrozen_pinned, result.done, result.kept),
+                    context.getString(R.string.freeze_unfrozen_pinned, result.done, result.keptPermanent),
                 )
             } else {
                 FreezeToast.result(context, context.getString(R.string.freeze_all_done))
@@ -2125,7 +2129,7 @@ fun HomeRoute(
                 onSetName = { appInfo, name -> scope.launch { app.prefs.setNameOverride(appInfo.key, name) } },
                 onChangeIcon = { appInfo -> onNavigate(iconPickerRoute(appInfo.key)) },
                 onAppInfo = { app.appRepository.openAppInfo(it) },
-                onUninstall = { app.appRepository.uninstall(it) },
+                onUninstall = { uninstallGuard.request(context, it) },
                 onUnpinShortcut = { app.appRepository.unpin(it) },
                 onOpenSettings = { onNavigate("settings") },
             )
@@ -2216,7 +2220,7 @@ fun HomeRoute(
                     onNavigate(iconPickerRoute(appInfo.key))
                 },
                 onAppInfo = { app.appRepository.openAppInfo(it) },
-                onUninstall = { closeAppList(); app.appRepository.uninstall(it) },
+                onUninstall = { closeAppList(); uninstallGuard.request(context, it) },
                 onUnpinShortcut = { appInfo -> closeAppList(); app.appRepository.unpin(appInfo) },
                 onHideApp = { appInfo, hide -> scope.launch { app.prefs.setHidden(appInfo.key, hide) } },
                 hiddenApps = hiddenApps,

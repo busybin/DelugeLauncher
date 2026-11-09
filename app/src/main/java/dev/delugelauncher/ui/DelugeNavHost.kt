@@ -36,6 +36,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -70,6 +71,7 @@ import dev.delugelauncher.data.RippleParams
 import dev.delugelauncher.data.ScrubBubbleShape
 import dev.delugelauncher.data.ScrubStyle
 import dev.delugelauncher.data.EntryKeys
+import dev.delugelauncher.data.FreezeChannel
 import dev.delugelauncher.data.FreezeMethod
 import dev.delugelauncher.data.FreezeOutcome
 import dev.delugelauncher.data.BackupCrypto
@@ -125,7 +127,8 @@ import dev.delugelauncher.ui.home.HomeRoute
 import dev.delugelauncher.ui.home.HomeSettings
 import dev.delugelauncher.ui.settings.AppPickerScreen
 import dev.delugelauncher.ui.settings.FolderAppsScreen
-import dev.delugelauncher.ui.settings.FreezeAppsScreen
+import dev.delugelauncher.ui.freeze.FreezeAppsScreen
+import dev.delugelauncher.ui.freeze.FreezeMethodsScreen
 import dev.delugelauncher.ui.settings.AccessScreen
 import dev.delugelauncher.ui.focus.LocalFocusStarter
 import dev.delugelauncher.ui.settings.SleepRulesScreen
@@ -527,11 +530,68 @@ fun DelugeNavHost(
 
     val hiddenApps by app.prefs.hiddenApps.collectAsState(initial = emptySet())
     val freezeEnabled by app.prefs.freezeEnabled.collectAsState(initial = true)
+    // Both the settings row and the freeze page's own row turn the feature on and off, so
+    // they share one action: same unfreeze, same list reset, same toast.
+    val setFreezeEnabled: (Boolean) -> Unit = { enabled ->
+        scope.launch {
+            val result = app.freezeManager.setEnabled(enabled)
+            val message = when {
+                result.noAccess -> context.getString(R.string.freeze_needs_access)
+                result.failed > 0 ->
+                    context.getString(R.string.freeze_disable_failed, result.failed)
+                !enabled -> context.getString(R.string.freeze_disabled_done, result.done)
+                else -> null
+            }
+            if (message != null) withContext(Dispatchers.Main) {
+                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
     val externalControlEnabled by app.prefs.externalControlEnabled.collectAsState(initial = false)
     val externalControlToken by app.prefs.externalControlToken.collectAsState(initial = null)
+    val deepFreezeEnabled by app.prefs.deepFreezeEnabled.collectAsState(initial = false)
+    // Hardening or restoring many rows takes a shell round trip; the switch becomes a progress
+    // bar while it runs, and a second tap waits instead of racing the first run.
+    var deepFreezeBusy by remember { mutableStateOf(false) }
+    var deepFreezeProgress by remember { mutableStateOf<Float?>(null) }
+    // Off is a restore, not a thaw: every hardened row gets its network and app-ops back and
+    // stays frozen. Both directions report what happened, including a partial undo.
+    val setDeepFreeze: (Boolean) -> Unit = { enabled ->
+        if (!deepFreezeBusy) {
+            deepFreezeBusy = true
+            deepFreezeProgress = 0f
+            scope.launch {
+                try {
+                    val result = app.freezeManager.setDeepFreeze(enabled) { done, total ->
+                        deepFreezeProgress = if (total > 0) done.toFloat() / total else 1f
+                    }
+                    val message = when {
+                        result.noAccess -> context.getString(R.string.deep_freeze_needs_access)
+                        result.failed > 0 ->
+                            context.getString(R.string.deep_freeze_partial, result.failed)
+                        enabled -> context.getString(R.string.deep_freeze_on_done, result.done)
+                        else -> context.getString(R.string.deep_freeze_off_done, result.done)
+                    }
+                    withContext(Dispatchers.Main) {
+                        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                    }
+                } finally {
+                    deepFreezeBusy = false
+                    deepFreezeProgress = null
+                }
+            }
+        }
+    }
     val freezeMethods by app.prefs.freezeMethods.collectAsState(initial = emptyMap())
     val freezeApplied by app.prefs.freezeApplied.collectAsState(initial = emptySet())
     val freezePinned by app.prefs.freezePinned.collectAsState(initial = emptySet())
+    val freezePermanent by app.prefs.freezePermanent.collectAsState(initial = emptySet())
+    val freezeDefaultMethod by app.prefs.freezeDefaultMethod.collectAsState(
+        initial = null,
+    )
+    val freezeChannels by app.prefs.freezeChannels.collectAsState(
+        initial = emptyMap<FreezeMethod, FreezeChannel>(),
+    )
     val freezeAutoEnabled by app.prefs.freezeAutoEnabled.collectAsState(initial = false)
     val freezeAutoDelay by app.prefs.freezeAutoDelaySeconds.collectAsState(initial = 60)
     val freezeUnfreezeOnUnlock by app.prefs.freezeUnfreezeOnUnlock.collectAsState(initial = true)
@@ -706,6 +766,7 @@ fun DelugeNavHost(
     val listTwoColumnPortrait by app.prefs.listTwoColumnPortrait.collectAsState(initial = false)
     val listTwoColumnLandscape by app.prefs.listTwoColumnLandscape.collectAsState(initial = true)
     val screenshotMode by app.prefs.screenshotMode.collectAsState(initial = false)
+    val devScalePercent by app.prefs.devScalePercent.collectAsState(initial = 100)
     // Built fresh each time the mode turns on and dropped when it turns off: nothing stored,
     // so switching off restores every name and icon by itself. Keyed on the mode alone, so
     // an unrelated reload while the mode is off costs nothing at all.
@@ -1655,6 +1716,7 @@ fun DelugeNavHost(
                     onSetFavoritesSource = { scope.launch { app.prefs.setFavoritesSource(it) } },
                     onSetFrequentCount = { scope.launch { app.prefs.setFrequentCount(it) } },
                     onSetScreenshotMode = { scope.launch { app.prefs.setScreenshotMode(it) } },
+                    onSetDevScalePercent = { scope.launch { app.prefs.setDevScalePercent(it) } },
                     onSetIconPack = { scope.launch { app.prefs.setIconPackPackage(it) } },
                     onSetShowAppIcons = { scope.launch { app.prefs.setShowAppIcons(it) } },
                     onSetIconSize = { scope.launch { app.prefs.setIconSizeDp(it) } },
@@ -1823,21 +1885,6 @@ fun DelugeNavHost(
                 onRegenerateExternalToken = {
                     scope.launch { app.prefs.regenerateExternalControlToken() }
                 },
-                onSetFreezeEnabled = { enabled ->
-                    scope.launch {
-                        val result = app.freezeManager.setEnabled(enabled)
-                        val message = when {
-                            result.noAccess -> context.getString(R.string.freeze_needs_access)
-                            result.failed > 0 ->
-                                context.getString(R.string.freeze_disable_failed, result.failed)
-                            !enabled -> context.getString(R.string.freeze_disabled_done, result.done)
-                            else -> null
-                        }
-                        if (message != null) withContext(Dispatchers.Main) {
-                            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
-                        }
-                    }
-                },
                 iconPacks = iconPacks,
                 iconPackPackage = iconPackPackage,
                 showAppIcons = showAppIcons,
@@ -1931,6 +1978,8 @@ fun DelugeNavHost(
                 showFavoriteLabels = showFavoriteLabels,
                 screenshotMode = screenshotMode,
                 onSetScreenshotMode = actionsA.onSetScreenshotMode,
+                devScalePercent = devScalePercent,
+                onSetDevScalePercent = actionsA.onSetDevScalePercent,
                 textColorMode = textColorMode,
                 textColorCustom = textColorCustom,
                 dimColor = dimColor,
@@ -2218,12 +2267,23 @@ fun DelugeNavHost(
         }
 
         composable("settings/freeze") {
+            // The guard list changes with its switch and with the feature itself; reading it
+            // here keeps every row's "protected" mark honest without touching disk per row.
+            val protectedPackages by produceState(
+                initialValue = emptySet<String>(),
+                freezeProtect,
+                freezeEnabled,
+            ) {
+                value = app.freezeManager.protectedPackages()
+            }
             FreezeAppsScreen(
                 allApps = allApps,
                 freezeMethods = freezeMethods,
                 freezeApplied = freezeApplied,
+                freezePermanent = freezePermanent,
                 freezePinned = freezePinned,
                 lockedApps = lockedApps,
+                protectedPackages = protectedPackages,
                 nameOverrides = nameOverrides,
                 iconSizeDp = iconSizeDp,
                 status = freezeStatus,
@@ -2232,6 +2292,8 @@ fun DelugeNavHost(
                 stateFilter = freezeStateFilter,
                 sort = freezeSort,
                 query = freezeQuery,
+                channels = freezeChannels,
+                defaultMethod = freezeDefaultMethod,
                 autoEnabled = freezeAutoEnabled,
                 autoDelaySeconds = freezeAutoDelay,
                 unfreezeOnUnlock = freezeUnfreezeOnUnlock,
@@ -2239,12 +2301,12 @@ fun DelugeNavHost(
                 autoSkipForeground = freezeSkipForeground,
                 autoSkipNotifications = freezeSkipNotifications,
                 protectEssentials = freezeProtect,
-                onRefreshAccess = { scope.launch { app.freezeManager.refreshAccess() } },
-                onOpenShizuku = {
-                    if (!app.freezeManager.openShizuku()) {
-                        Toast.makeText(context, R.string.freeze_shizuku_missing, Toast.LENGTH_SHORT).show()
-                    }
-                },
+                freezeEnabled = freezeEnabled,
+                onSetFreezeEnabled = setFreezeEnabled,
+                deepFreeze = deepFreezeEnabled,
+                deepFreezeBusy = deepFreezeBusy,
+                deepFreezeProgress = deepFreezeProgress,
+                onSetDeepFreeze = setDeepFreeze,
                 onAddToPlan = { appInfo, method ->
                     scope.launch {
                         val message = when (app.freezeManager.addToPlan(appInfo, method)) {
@@ -2258,36 +2320,33 @@ fun DelugeNavHost(
                         }
                     }
                 },
-                onAddManyToPlan = { apps, method ->
+                onAddAndFreeze = { appInfo, method ->
                     scope.launch {
-                        val added = app.freezeManager.addManyToPlan(apps, method)
-                        withContext(Dispatchers.Main) {
-                            Toast.makeText(
-                                context,
-                                context.getString(R.string.freeze_added_done, added),
-                                Toast.LENGTH_SHORT,
-                            ).show()
+                        val added = app.freezeManager.addToPlan(appInfo, method)
+                        if (added != FreezeOutcome.DONE) {
+                            val message = when (added) {
+                                FreezeOutcome.SYSTEM_APPS_OFF ->
+                                    context.getString(R.string.freeze_system_off_blocked)
+                                FreezeOutcome.PROTECTED ->
+                                    context.getString(R.string.freeze_protected, appInfo.label)
+                                else -> context.getString(R.string.freeze_failed, appInfo.label)
+                            }
+                            withContext(Dispatchers.Main) {
+                                Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                            }
+                        } else {
+                            val result = app.freezeManager.freeze(appInfo)
+                            if (result != FreezeOutcome.DONE) {
+                                val message = when (result) {
+                                    FreezeOutcome.NO_ACCESS -> context.getString(R.string.freeze_needs_access)
+                                    else -> context.getString(R.string.freeze_failed, appInfo.label)
+                                }
+                                withContext(Dispatchers.Main) {
+                                    Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                                }
+                            }
                         }
                     }
-                },
-                onInvertSelection = { joining, leaving, method ->
-                    scope.launch {
-                        val result = app.freezeManager.invertPlan(joining + leaving, method)
-                        val message = when {
-                            result.noAccess -> context.getString(R.string.freeze_needs_access)
-                            result.failed > 0 -> context.getString(
-                                R.string.freeze_invert_failed,
-                                result.failed,
-                            )
-                            else -> null
-                        }
-                        if (message != null) withContext(Dispatchers.Main) {
-                            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
-                        }
-                    }
-                },
-                onSetPinned = { appInfo, pinned ->
-                    scope.launch { app.prefs.setFreezePinned(appInfo.freezeKey, pinned) }
                 },
                 onSetApplied = { appInfo, freeze ->
                     scope.launch {
@@ -2312,6 +2371,115 @@ fun DelugeNavHost(
                             Toast.makeText(context, message, Toast.LENGTH_LONG).show()
                         }
                     }
+                },
+                onSetMethod = { appInfo, method ->
+                    scope.launch {
+                        val message = when (app.freezeManager.setMethod(appInfo.freezeKey, method)) {
+                            FreezeOutcome.DONE, FreezeOutcome.SKIPPED -> null
+                            FreezeOutcome.NO_ACCESS -> context.getString(R.string.freeze_needs_access)
+                            FreezeOutcome.SYSTEM_APPS_OFF ->
+                                context.getString(R.string.freeze_system_off_blocked)
+                            else -> context.getString(R.string.freeze_failed, appInfo.label)
+                        }
+                        if (message != null) withContext(Dispatchers.Main) {
+                            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                        }
+                    }
+                },
+                onSetPermanent = { appInfo, permanent ->
+                    scope.launch { app.freezeManager.setPermanent(listOf(appInfo), permanent) }
+                },
+                onFreezeManySelected = { apps ->
+                    scope.launch {
+                        FreezeToast.progress(context, R.string.freeze_working)
+                        val result = app.freezeManager.freezeMany(apps)
+                        withContext(Dispatchers.Main) {
+                            FreezeToast.result(
+                                context,
+                                if (result.noAccess) {
+                                    context.getString(R.string.freeze_needs_access)
+                                } else if (result.failed > 0) {
+                                    context.getString(
+                                        R.string.freeze_many_partial,
+                                        result.done,
+                                        result.failed,
+                                    )
+                                } else {
+                                    context.getString(R.string.freeze_many_done, result.done)
+                                },
+                                long = result.noAccess || result.failed > 0,
+                            )
+                        }
+                    }
+                },
+                onUnfreezeManySelected = { apps ->
+                    scope.launch {
+                        FreezeToast.progress(context, R.string.unfreeze_working)
+                        val result = app.freezeManager.unfreezeMany(apps)
+                        val kept = result.keptPermanent
+                        withContext(Dispatchers.Main) {
+                            FreezeToast.result(
+                                context,
+                                if (result.noAccess) {
+                                    context.getString(R.string.freeze_needs_access)
+                                } else if (result.failed > 0) {
+                                    context.getString(
+                                        R.string.unfreeze_many_partial,
+                                        result.done,
+                                        result.failed,
+                                    )
+                                } else if (kept > 0) {
+                                    context.getString(
+                                        R.string.freeze_unfrozen_pinned,
+                                        result.done,
+                                        kept,
+                                    )
+                                } else {
+                                    context.getString(R.string.freeze_all_done)
+                                },
+                                long = result.noAccess || result.failed > 0,
+                            )
+                        }
+                    }
+                },
+                onAddManySelected = { apps, method ->
+                    scope.launch {
+                        val changed = app.freezeManager.addManyToPlan(apps, method)
+                        if (changed > 0) withContext(Dispatchers.Main) {
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.freeze_bulk_changed, changed),
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    }
+                },
+                onRemoveManySelected = { apps ->
+                    scope.launch {
+                        val changed = app.freezeManager.removeManyFromPlan(apps)
+                        if (changed > 0) withContext(Dispatchers.Main) {
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.freeze_bulk_changed, changed),
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    }
+                },
+                onSetPermanentMany = { apps, permanent ->
+                    scope.launch {
+                        val changed = app.freezeManager.setPermanent(apps, permanent)
+                        if (changed > 0) withContext(Dispatchers.Main) {
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.freeze_bulk_changed, changed),
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    }
+                },
+                onSetPinned = { appInfo, pinned ->
+                    scope.launch { app.prefs.setFreezePinned(appInfo.freezeKey, pinned) }
                 },
                 onRemoveFromPlan = { appInfo ->
                     scope.launch {
@@ -2358,9 +2526,9 @@ fun DelugeNavHost(
                         val result = app.freezeManager.unfreezeAll()
                         // Apps kept frozen on purpose are not a failure or a leftover: saying
                         // "all unfrozen" while some stay asleep is the one thing this toast
-                        // must not do. The count comes from the run, so a pin on an app that
-                        // was not frozen no longer inflates it.
-                        val kept = result.kept
+                        // must not do. The count comes from the run, so a permanent flag on
+                        // an app that was not frozen no longer inflates it.
+                        val kept = result.keptPermanent
                         withContext(Dispatchers.Main) {
                             FreezeToast.result(
                                 context,
@@ -2495,8 +2663,25 @@ fun DelugeNavHost(
                     }
                 },
                 onSetQuery = { query -> scope.launch { app.prefs.setFreezeQuery(query) } },
+                onSetChannel = { method, channel ->
+                    scope.launch {
+                        app.prefs.setFreezeChannel(
+                            method,
+                            if (channel == FreezeChannel.AUTO) null else channel,
+                        )
+                    }
+                },
+                onSetDefaultMethod = { method ->
+                    scope.launch { app.prefs.setFreezeDefaultMethod(method) }
+                },
+                onNavigateAccess = { navController.navigate("settings/access") },
+                onNavigateMethods = { navController.navigate("settings/freeze/methods") },
                 onBack = { navController.popBackStack() },
             )
+        }
+
+        composable("settings/freeze/methods") {
+            FreezeMethodsScreen(onBack = { navController.popBackStack() })
         }
 
         composable("settings/frequentexcluded") {
@@ -2642,7 +2827,7 @@ fun DelugeNavHost(
                 },
                 onUndoRun = { log ->
                     scope.launch {
-                        log.frozen.forEach { app.freezeManager.unfreezeKey(it) }
+                        log.frozen.forEach { app.freezeManager.unfreezeKey(it, keepPermanent = true) }
                         // The run also woke apps; putting only the frozen ones back would
                         // leave the phone in a state the log says never happened.
                         val methods = app.prefs.freezeMethodsNow()
@@ -2664,14 +2849,6 @@ fun DelugeNavHost(
                 context.startActivity(
                     Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app/download/"))
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                )
-            }
-            fun openDhizukuDownload() {
-                context.startActivity(
-                    Intent(
-                        Intent.ACTION_VIEW,
-                        Uri.parse("https://github.com/iamr0s/Dhizuku/releases/latest"),
-                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 )
             }
             AccessScreen(
@@ -2701,23 +2878,6 @@ fun DelugeNavHost(
                         }
                     }
                 },
-                onGrantDhizuku = {
-                    app.freezeManager.grantDhizuku {
-                        // The dialog is another app's, and its answer arrives after the screen
-                        // has been drawn; re-probe so the card and the chips catch up.
-                        scope.launch { runCatching { app.freezeManager.refreshAccess() } }
-                    }
-                },
-                onEnableDhizuku = {
-                    scope.launch {
-                        app.freezeManager.enableDhizuku()
-                        runCatching { app.freezeManager.refreshAccess() }
-                    }
-                },
-                onOpenDhizuku = {
-                    if (!app.freezeManager.openDhizuku()) openDhizukuDownload()
-                },
-                onGetDhizuku = ::openDhizukuDownload,
                 onBack = { navController.popBackStack() },
             )
         }

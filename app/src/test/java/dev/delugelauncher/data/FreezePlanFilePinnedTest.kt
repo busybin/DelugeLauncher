@@ -85,7 +85,7 @@ class FreezePlanFilePinnedTest {
 
     @Test
     fun `a newer version than this build writes is refused`() {
-        assertNull(FreezePlanFile.decodePlan("""{"version":3,"apps":[]}"""))
+        assertNull(FreezePlanFile.decodePlan("""{"version":4,"apps":[]}"""))
         assertNull(FreezePlanFile.decode("""{"version":99,"apps":[]}"""))
     }
 
@@ -104,6 +104,42 @@ class FreezePlanFilePinnedTest {
 
         assertEquals(setOf("com.example.notes"), decoded.pinned)
         assertTrue(encoded.contains("\"pinned\""))
+    }
+
+    @Test
+    fun `permanent flags survive a version 3 round trip`() {
+        val permanent = setOf("com.example.notes", "com.example.chat|u10")
+
+        val decoded = FreezePlanFile.decodePlan(
+            FreezePlanFile.encode(plan, rows, permanent = permanent),
+        )!!
+
+        assertEquals(permanent, decoded.permanent)
+        assertEquals(emptySet<String>(), decoded.pinned)
+    }
+
+    @Test
+    fun `a permanent flag is only written for a key the file carries`() {
+        val encoded = FreezePlanFile.encode(
+            plan,
+            rows,
+            permanent = setOf("com.example.notes", "com.example.ghost"),
+        )
+
+        assertEquals(setOf("com.example.notes"), FreezePlanFile.decodePlan(encoded)!!.permanent)
+    }
+
+    @Test
+    fun `a version 2 file has no permanent rows`() {
+        val v2 = """
+            {"version":2,"apps":[{"key":"com.example.notes","method":"DISABLE"}],
+             "pinned":["com.example.notes"]}
+        """.trimIndent()
+
+        val decoded = FreezePlanFile.decodePlan(v2)!!
+
+        assertEquals(setOf("com.example.notes"), decoded.pinned)
+        assertEquals(emptySet<String>(), decoded.permanent)
     }
 
     @Test

@@ -22,7 +22,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.gestures.calculateZoom
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.draggable
@@ -116,6 +115,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -820,6 +820,18 @@ fun HomeScreen(
                 viewportWidth = it.width
             }
             .onGloballyPositioned { rootY = it.positionInWindow().y }
+            // A finger landing on the list takes it from a settling fling at once, not only
+            // once it has travelled past the touch slop. Watched, never consumed.
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (event.changes.any { it.pressed && !it.previousPressed }) {
+                            scope.launch { offsetY.stop() }
+                        }
+                    }
+                }
+            }
             // Two fingers resize the icons; one finger is left entirely to the drag below,
             // which is why nothing is consumed until a second pointer is actually down.
             .then(
@@ -914,8 +926,13 @@ fun HomeScreen(
                     // Queued per-increment snaps must not keep landing after the finger lifts,
                     // and the fling must not race them on the same value.
                     dragGeneration++
+                    val generation = dragGeneration
                     offsetY.stop()
                     dragMutex.withLock {
+                        // A finger that landed while this gesture was still queued for the
+                        // lock owns the list now. Running the fling anyway would hold the
+                        // lock for its whole spring and swallow that drag until it settled.
+                        if (generation != dragGeneration) return@withLock
                         val decay = exponentialDecay<Float>(frictionMultiplier = 1.6f)
                         val target = decay.calculateTargetValue(offsetY.value, velocity)
                             .coerceIn(minOffset, 0f)
@@ -934,33 +951,53 @@ fun HomeScreen(
                 // Only worth a pointer handler when something is actually bound to it.
                 if (quickLaunchEnabled) {
                     Modifier.pointerInput(editMode, contentHeight) {
-                        var eligible = false
-                        var travelled = 0f
-                        detectHorizontalDragGestures(
-                            onDragStart = { start ->
-                                // The empty space under the whole stack, and the bottom of the
-                                // screen even when the favorites reach it, for a list too long
-                                // to leave any space. A row that swipes for its shortcuts
-                                // still claims the gesture first.
-                                eligible = !editMode && (
-                                    start.y > offsetY.value + contentHeight ||
-                                        start.y > size.height * (1f - QUICK_LAUNCH_BOTTOM_FRACTION)
-                                    )
-                                travelled = 0f
-                            },
-                            onDragEnd = {
-                                if (eligible && abs(travelled) > quickLaunchPx) {
-                                    onQuickLaunch(
-                                        if (travelled < 0f) QuickLaunchSlot.LEFT else QuickLaunchSlot.RIGHT
-                                    )
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val slop = viewConfiguration.touchSlop
+                            var accX = 0f
+                            var accY = 0f
+                            var travelled = 0f
+                            var claimed = false
+                            // The empty space under the whole stack, and the bottom of the
+                            // screen even when the favorites reach it, for a list too long
+                            // to leave any space. A row that swipes for its shortcuts
+                            // still claims the gesture first.
+                            val eligible = !editMode && (
+                                down.position.y > offsetY.value + contentHeight ||
+                                    down.position.y > size.height * (1f - QUICK_LAUNCH_BOTTOM_FRACTION)
+                                )
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) break
+                                val dx = change.position.x - change.previousPosition.x
+                                val dy = change.position.y - change.previousPosition.y
+                                if (!claimed) {
+                                    accX += dx
+                                    accY += dy
+                                    // Mostly up-and-down is the list's drag, and the stock
+                                    // horizontal detector took it anyway: it spent the slop
+                                    // the moment sideways crossed it, and the list stayed
+                                    // stuck until the finger lifted and started again.
+                                    if (abs(accY) > slop && abs(accY) > abs(accX)) break
+                                    // Clearly sideways: only now is the swipe ours.
+                                    if (
+                                        abs(accX) > slop &&
+                                        abs(accX) > QUICK_LAUNCH_DOMINANCE * abs(accY)
+                                    ) {
+                                        claimed = true
+                                        travelled = accX
+                                        change.consume()
+                                    }
+                                } else {
+                                    travelled += dx
+                                    change.consume()
                                 }
-                                eligible = false
-                            },
-                            onDragCancel = { eligible = false },
-                        ) { change, dx ->
-                            if (eligible) {
-                                change.consume()
-                                travelled += dx
+                            }
+                            if (claimed && eligible && abs(travelled) > quickLaunchPx) {
+                                onQuickLaunch(
+                                    if (travelled < 0f) QuickLaunchSlot.LEFT else QuickLaunchSlot.RIGHT
+                                )
                             }
                         }
                     }
@@ -2721,6 +2758,14 @@ private const val BOTTOM_ROOM_ROWS = 3
 
 /** How much of the bottom of the home screen always answers the quick-launch swipes. */
 private const val QUICK_LAUNCH_BOTTOM_FRACTION = 0.2f
+
+/**
+ * How many times further sideways than up-and-down a drag must be before the quick-launch
+ * swipes call it theirs. Past the slop alone is not enough: a scroll that starts a little
+ * crooked crosses the sideways slop first, and taking it left the list stuck until the
+ * finger lifted.
+ */
+private const val QUICK_LAUNCH_DOMINANCE = 2f
 
 /** The same span the icon-size slider offers, so a pinch cannot go where a drag cannot. */
 private const val MIN_ICON_DP = 12
