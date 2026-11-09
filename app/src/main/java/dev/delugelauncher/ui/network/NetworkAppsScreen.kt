@@ -7,9 +7,12 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,11 +30,14 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -42,6 +48,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -57,6 +64,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.delugelauncher.R
 import dev.delugelauncher.data.AppInfo
+import dev.delugelauncher.data.NetworkAppState
 import dev.delugelauncher.data.NetworkMode
 import dev.delugelauncher.data.NetworkStatus
 import dev.delugelauncher.ui.common.AppIcon
@@ -76,11 +84,16 @@ private val STATE_COLUMN = 120.dp
  * row whose answer could not be parsed says "unconfirmed", because a clean exit code from
  * the shell is not the same as a package being offline.
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@OptIn(
+    ExperimentalMaterial3Api::class,
+    ExperimentalFoundationApi::class,
+    ExperimentalLayoutApi::class,
+)
 @Composable
 fun NetworkAppsScreen(
     allApps: List<AppInfo>,
     blocked: Set<String>,
+    unrestricted: Set<String>,
     applied: Set<String>,
     pending: Set<String>,
     unknown: Set<String>,
@@ -89,17 +102,17 @@ fun NetworkAppsScreen(
     status: NetworkStatus,
     mode: NetworkMode,
     blockNewApps: Boolean,
-    blockFreeze: Boolean,
     iconSizeDp: Int,
     onBack: () -> Unit,
     onSetMode: (NetworkMode) -> Unit,
-    onSetBlocked: (AppInfo, Boolean) -> Unit,
+    onSetAppState: (AppInfo, NetworkAppState) -> Unit,
     onSetBlockNewApps: (Boolean) -> Unit,
-    onSetBlockFreeze: (Boolean) -> Unit,
     onSync: () -> Unit,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var showSystem by rememberSaveable { mutableStateOf(true) }
+    var filter by rememberSaveable { mutableStateOf(NetworkFilter.ALL) }
+    var stateDialogFor by remember { mutableStateOf<NetworkRow?>(null) }
     val rows = NetworkUi.rows(
         apps = allApps,
         blocked = blocked,
@@ -108,7 +121,8 @@ fun NetworkAppsScreen(
         unknown = unknown,
         protectedPackages = protectedPackages,
         frozenPackages = frozenPackages,
-        blockFreeze = blockFreeze,
+        unrestricted = unrestricted,
+        filter = filter,
         query = query,
         showSystem = showSystem,
     )
@@ -152,12 +166,10 @@ fun NetworkAppsScreen(
                         else -> statusLine(status)
                     },
                     blockNewApps = blockNewApps,
-                    blockFreeze = blockFreeze,
                     onToggle = { checked ->
                         onSetMode(if (checked) NetworkMode.BLACKLIST else NetworkMode.OFF)
                     },
                     onSetBlockNewApps = onSetBlockNewApps,
-                    onSetBlockFreeze = onSetBlockFreeze,
                     onSync = onSync,
                 )
             }
@@ -186,6 +198,20 @@ fun NetworkAppsScreen(
                             )
                             Switch(checked = showSystem, onCheckedChange = { showSystem = it })
                         }
+                        FlowRow(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            NetworkFilter.entries.forEach { option ->
+                                FilterChip(
+                                    selected = filter == option,
+                                    onClick = { filter = option },
+                                    label = { Text(filterLabel(option)) },
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -207,11 +233,30 @@ fun NetworkAppsScreen(
                         row = row,
                         iconSizeDp = iconSizeDp,
                         enabled = usable && row.state != NetworkRowState.PROTECTED,
-                        onToggle = { onSetBlocked(row.app, !row.explicitBlocked) },
+                        onClick = {
+                            val next = if (row.policy == NetworkAppState.BLOCKED) {
+                                NetworkAppState.FOLLOW_FREEZE
+                            } else {
+                                NetworkAppState.BLOCKED
+                            }
+                            onSetAppState(row.app, next)
+                        },
+                        onLongClick = { stateDialogFor = row },
                     )
                 }
             }
         }
+    }
+
+    stateDialogFor?.let { row ->
+        NetworkStateDialog(
+            row = row,
+            onDismiss = { stateDialogFor = null },
+            onPick = { state ->
+                stateDialogFor = null
+                onSetAppState(row.app, state)
+            },
+        )
     }
 }
 
@@ -222,10 +267,8 @@ private fun NetworkStateCard(
     title: String,
     body: String,
     blockNewApps: Boolean,
-    blockFreeze: Boolean,
     onToggle: (Boolean) -> Unit,
     onSetBlockNewApps: (Boolean) -> Unit,
-    onSetBlockFreeze: (Boolean) -> Unit,
     onSync: () -> Unit,
 ) {
     AccessSurface {
@@ -254,12 +297,6 @@ private fun NetworkStateCard(
                     detail = stringResource(R.string.network_block_new_apps_detail),
                     checked = blockNewApps,
                     onCheckedChange = onSetBlockNewApps,
-                )
-                PolicyRow(
-                    label = stringResource(R.string.network_block_freeze),
-                    detail = stringResource(R.string.network_block_freeze_detail),
-                    checked = blockFreeze,
-                    onCheckedChange = onSetBlockFreeze,
                 )
                 Row(
                     modifier = Modifier.padding(top = 4.dp),
@@ -350,7 +387,8 @@ private fun NetworkRowCard(
     row: NetworkRow,
     iconSizeDp: Int,
     enabled: Boolean,
-    onToggle: () -> Unit,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
 ) {
     val protected = row.state == NetworkRowState.PROTECTED
     Surface(
@@ -363,12 +401,16 @@ private fun NetworkRowCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(enabled = enabled, onClick = onToggle)
+                .combinedClickable(
+                    enabled = enabled,
+                    onClick = onClick,
+                    onLongClick = onLongClick,
+                )
                 .padding(start = 6.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(Modifier.width(TOGGLE_COLUMN), contentAlignment = Alignment.Center) {
-                NetworkToggle(blocked = row.blocked, enabled = enabled, onClick = onToggle)
+                NetworkToggle(blocked = row.blocked, enabled = enabled, onClick = onClick)
             }
             Spacer(Modifier.width(6.dp))
             Box(Modifier.width(ICON_COLUMN), contentAlignment = Alignment.Center) {
@@ -388,21 +430,12 @@ private fun NetworkRowCard(
                 modifier = Modifier.weight(1f),
             )
             Text(
-                text = if (row.freezeLinked && row.state == NetworkRowState.BLOCKED) {
-                    stringResource(
-                        if (row.explicitBlocked) {
-                            R.string.network_state_frozen_kept
-                        } else {
-                            R.string.network_state_frozen
-                        }
-                    )
-                } else {
-                    stateLabel(row.state)
-                },
+                text = rowLabel(row),
                 style = MaterialTheme.typography.labelLarge,
-                color = when (row.state) {
-                    NetworkRowState.BLOCKED -> MaterialTheme.colorScheme.primary
-                    NetworkRowState.PROTECTED -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)
+                color = when {
+                    row.blocked -> MaterialTheme.colorScheme.primary
+                    row.policy == NetworkAppState.PROTECTED ->
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)
                     else -> MaterialTheme.colorScheme.onSurfaceVariant
                 },
                 textAlign = TextAlign.End,
@@ -415,15 +448,90 @@ private fun NetworkRowCard(
 }
 
 @Composable
-private fun stateLabel(state: NetworkRowState): String = stringResource(
-    when (state) {
-        NetworkRowState.BLOCKED -> R.string.network_state_blocked
-        NetworkRowState.PENDING -> R.string.network_state_pending
-        NetworkRowState.UNKNOWN -> R.string.network_state_unknown
-        NetworkRowState.PROTECTED -> R.string.network_state_protected
-        NetworkRowState.ALLOWED -> R.string.network_state_allowed
+private fun rowLabel(row: NetworkRow): String = when {
+    row.policy == NetworkAppState.PROTECTED -> stringResource(R.string.network_state_protected)
+    row.state == NetworkRowState.PENDING -> stringResource(R.string.network_state_pending)
+    row.state == NetworkRowState.UNKNOWN -> stringResource(R.string.network_state_unknown)
+    row.policy == NetworkAppState.BLOCKED -> stringResource(R.string.network_state_blocked)
+    row.policy == NetworkAppState.UNRESTRICTED ->
+        stringResource(R.string.network_state_unrestricted)
+    row.freezeLinked -> stringResource(R.string.network_state_frozen)
+    else -> stringResource(R.string.network_state_follow)
+}
+
+@Composable
+private fun filterLabel(filter: NetworkFilter): String = stringResource(
+    when (filter) {
+        NetworkFilter.ALL -> R.string.network_filter_all
+        NetworkFilter.FOLLOW_FREEZE -> R.string.network_filter_follow
+        NetworkFilter.BLOCKED -> R.string.network_filter_blocked
+        NetworkFilter.UNRESTRICTED -> R.string.network_filter_unrestricted
     },
 )
+
+/** The long-press answer sheet: all three states, the current one already marked. */
+@Composable
+private fun NetworkStateDialog(
+    row: NetworkRow,
+    onDismiss: () -> Unit,
+    onPick: (NetworkAppState) -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(row.app.label) },
+        text = {
+            Column {
+                NetworkStateOption(
+                    label = R.string.network_state_follow,
+                    detail = R.string.network_state_follow_detail,
+                    selected = row.policy == NetworkAppState.FOLLOW_FREEZE,
+                    onPick = { onPick(NetworkAppState.FOLLOW_FREEZE) },
+                )
+                NetworkStateOption(
+                    label = R.string.network_state_blocked,
+                    detail = R.string.network_state_blocked_detail,
+                    selected = row.policy == NetworkAppState.BLOCKED,
+                    onPick = { onPick(NetworkAppState.BLOCKED) },
+                )
+                NetworkStateOption(
+                    label = R.string.network_state_unrestricted,
+                    detail = R.string.network_state_unrestricted_detail,
+                    selected = row.policy == NetworkAppState.UNRESTRICTED,
+                    onPick = { onPick(NetworkAppState.UNRESTRICTED) },
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
+        },
+    )
+}
+
+@Composable
+private fun NetworkStateOption(
+    label: Int,
+    detail: Int,
+    selected: Boolean,
+    onPick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onPick)
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = selected, onClick = onPick)
+        Column(Modifier.padding(start = 8.dp)) {
+            Text(stringResource(label), style = MaterialTheme.typography.titleSmall)
+            Text(
+                text = stringResource(detail),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+            )
+        }
+    }
+}
 
 /**
  * The row's only switch, drawn on the state itself: a ring while the app is reachable, a

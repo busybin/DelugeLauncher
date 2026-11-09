@@ -102,10 +102,10 @@ class DelugeApp : Application() {
         appScope.launch {
             freezeManager.changes.filter { it > 0 }.collect {
                 runCatching { freezeManager.writeBackup() }
-                // A row marked permanent is cut off while it is frozen; a freeze or release
-                // is the moment that list changes, so the firewall is reconciled here rather
-                // than only when its own page is open.
-                if (prefs.networkBlockFreezeNow()) runCatching { networkManager.sync() }
+                // Following the freeze is the default answer, so every freeze or release is
+                // a change to the desired set; reconcile here rather than only when the
+                // firewall's own page is open.
+                if (prefs.networkModeNow().enabled) runCatching { networkManager.sync() }
             }
         }
         // Pinning is a change to the freeze record too, but it goes through the list setter

@@ -4,6 +4,7 @@ package dev.delugelauncher.ui.network
 import android.content.ComponentName
 import dev.delugelauncher.data.AppInfo
 import dev.delugelauncher.data.EntryKind
+import dev.delugelauncher.data.NetworkAppState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -67,7 +68,7 @@ class NetworkUiTest {
     }
 
     @Test
-    fun `a frozen row is shown as blocked and owned by the freeze link`() {
+    fun `a frozen row follows the freeze and is owned by the link`() {
         val rows = NetworkUi.rows(
             apps = listOf(app("a")),
             blocked = emptySet(),
@@ -76,17 +77,16 @@ class NetworkUiTest {
             unknown = emptySet(),
             protectedPackages = emptySet(),
             frozenPackages = setOf("com.example.a"),
-            blockFreeze = true,
         )
 
         assertTrue(rows.single().blocked)
         assertTrue(rows.single().freezeLinked)
-        assertFalse(rows.single().explicitBlocked)
+        assertEquals(NetworkAppState.FOLLOW_FREEZE, rows.single().policy)
         assertEquals(NetworkRowState.BLOCKED, rows.single().state)
     }
 
     @Test
-    fun `a frozen row on the explicit list is kept after a thaw`() {
+    fun `a frozen row on the block list stays blocked after a thaw`() {
         val rows = NetworkUi.rows(
             apps = listOf(app("a")),
             blocked = setOf("com.example.a"),
@@ -95,16 +95,15 @@ class NetworkUiTest {
             unknown = emptySet(),
             protectedPackages = emptySet(),
             frozenPackages = setOf("com.example.a"),
-            blockFreeze = true,
         )
 
         assertTrue(rows.single().blocked)
-        assertTrue(rows.single().freezeLinked)
-        assertTrue(rows.single().explicitBlocked)
+        assertFalse(rows.single().freezeLinked)
+        assertEquals(NetworkAppState.BLOCKED, rows.single().policy)
     }
 
     @Test
-    fun `the freeze link is off when the policy is off`() {
+    fun `an unrestricted frozen row stays online`() {
         val rows = NetworkUi.rows(
             apps = listOf(app("a")),
             blocked = emptySet(),
@@ -113,11 +112,51 @@ class NetworkUiTest {
             unknown = emptySet(),
             protectedPackages = emptySet(),
             frozenPackages = setOf("com.example.a"),
-            blockFreeze = false,
+            unrestricted = setOf("com.example.a"),
         )
 
         assertFalse(rows.single().blocked)
         assertFalse(rows.single().freezeLinked)
+        assertEquals(NetworkAppState.UNRESTRICTED, rows.single().policy)
+    }
+
+    @Test
+    fun `the block list wins over unrestricted`() {
+        val rows = NetworkUi.rows(
+            apps = listOf(app("a")),
+            blocked = setOf("com.example.a"),
+            applied = setOf("com.example.a"),
+            pending = emptySet(),
+            unknown = emptySet(),
+            protectedPackages = emptySet(),
+            unrestricted = setOf("com.example.a"),
+        )
+
+        assertTrue(rows.single().blocked)
+        assertEquals(NetworkAppState.BLOCKED, rows.single().policy)
+    }
+
+    @Test
+    fun `filters keep only their own policy`() {
+        val apps = listOf(app("a"), app("b"), app("c"))
+        val blocked = setOf("com.example.a")
+        val unrestricted = setOf("com.example.b")
+
+        fun filtered(filter: NetworkFilter) = NetworkUi.rows(
+            apps = apps,
+            blocked = blocked,
+            applied = emptySet(),
+            pending = emptySet(),
+            unknown = emptySet(),
+            protectedPackages = emptySet(),
+            unrestricted = unrestricted,
+            filter = filter,
+        ).map { it.packageName }
+
+        assertEquals(listOf("com.example.a"), filtered(NetworkFilter.BLOCKED))
+        assertEquals(listOf("com.example.b"), filtered(NetworkFilter.UNRESTRICTED))
+        assertEquals(listOf("com.example.c"), filtered(NetworkFilter.FOLLOW_FREEZE))
+        assertEquals(3, filtered(NetworkFilter.ALL).size)
     }
 
     @Test

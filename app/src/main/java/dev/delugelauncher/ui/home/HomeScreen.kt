@@ -164,6 +164,8 @@ import dev.delugelauncher.ui.common.swipeForShortcuts
 import dev.delugelauncher.ui.common.AppShortcutMenu
 import dev.delugelauncher.ui.common.FreezeActions
 import dev.delugelauncher.ui.common.FreezeMenuItems
+import dev.delugelauncher.ui.common.LocalNetworkActions
+import dev.delugelauncher.ui.common.NetworkMenuItems
 import dev.delugelauncher.ui.common.FreezeRemoveMenuItem
 import dev.delugelauncher.ui.common.FreezeMethodDialog
 import dev.delugelauncher.ui.common.TouchAnchoredMenu
@@ -401,7 +403,9 @@ fun HomeScreen(
     onUnfreezeAll: () -> Unit = {},
     /** Opens the freeze screen itself from the same menu. */
     onOpenFreezeList: () -> Unit = {},
-) {    // Appended at the point of showing rather than stored in the label, so a rename still
+) {
+    val networkActions = LocalNetworkActions.current
+    // Appended at the point of showing rather than stored in the label, so a rename still
     // wins and turning this off needs no re-reading of every app. The disguise wins over
     // everything while it is on: a rename is exactly what must not show.
     val workSuffix = stringResource(R.string.app_work_suffix)
@@ -1661,6 +1665,13 @@ fun HomeScreen(
                 )
                 HorizontalDivider()
             }
+            if (networkActions != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.network_open)) },
+                    leadingIcon = { Icon(DelugeIcons.LinkOff, contentDescription = null) },
+                    onClick = { backgroundMenu = false; networkActions.open() },
+                )
+            }
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.action_open_settings)) },
                 leadingIcon = { Icon(Icons.Filled.Settings, contentDescription = null) },
@@ -1924,6 +1935,11 @@ private fun FavoriteRow(
                     onDismissMenu = onDismissMenu,
                     locked = isLocked,
                     onChooseMethod = { onDismissMenu(); freezeChoosing = true },
+                )
+                NetworkMenuItems(
+                    app = app,
+                    actions = LocalNetworkActions.current,
+                    onDismissMenu = onDismissMenu,
                 )
                 // A locked app must be unlocked before it can be hidden, as in the app list:
                 // hiding is a launcher action and the lock still owns the package state.
@@ -2436,6 +2452,11 @@ private fun FolderRow(
                                     memberMenuFor = null
                                     memberFreezeChoosing = member.key
                                 },
+                            )
+                            NetworkMenuItems(
+                                app = member,
+                                actions = LocalNetworkActions.current,
+                                onDismissMenu = { memberMenuFor = null },
                             )
                         }
                         if (member.kind == EntryKind.SHORTCUT) {

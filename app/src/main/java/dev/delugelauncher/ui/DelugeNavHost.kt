@@ -56,6 +56,8 @@ import android.widget.Toast
 import dev.delugelauncher.data.IconShape
 import dev.delugelauncher.data.IconPackRepository
 import dev.delugelauncher.data.NetworkStatus
+import dev.delugelauncher.ui.common.LocalNetworkActions
+import dev.delugelauncher.ui.common.rememberNetworkActions
 import dev.delugelauncher.ui.network.NetworkAppsScreen
 import dev.delugelauncher.data.AppFont
 import dev.delugelauncher.data.ColorSchemeChoice
@@ -581,7 +583,7 @@ fun DelugeNavHost(
     val networkPending by app.prefs.networkPending.collectAsState(initial = emptySet())
     val networkUnknown by app.prefs.networkUnknown.collectAsState(initial = emptySet())
     val networkBlockNewApps by app.prefs.networkBlockNewApps.collectAsState(initial = false)
-    val networkBlockFreeze by app.prefs.networkBlockFreeze.collectAsState(initial = false)
+    val networkUnrestricted by app.prefs.networkUnrestricted.collectAsState(initial = emptySet())
     val favoriteKeys by app.prefs.favorites.collectAsState(initial = emptyList())
     val frequentExcluded by app.prefs.frequentExcluded.collectAsState(initial = emptySet())
     val favoritesEverSet by app.prefs.favoritesEverSet.collectAsState(initial = true)
@@ -1408,6 +1410,10 @@ fun DelugeNavHost(
             // Fake names for the screenshot disguise, or nothing. Scoped to home and its
             // list: the management screens keep real names and icons.
             CompositionLocalProvider(LocalScreenshotNames provides disguise) {
+            val networkActions = rememberNetworkActions(app) {
+                navController.navigate("settings/network")
+            }
+            CompositionLocalProvider(LocalNetworkActions provides networkActions) {
             HomeRoute(
                 cornerButtonApp = cornerButtonKey?.takeIf { it != EntryKeys.SEARCH }?.let { appsByKey[it] },
                 cornerButtonIsSearch = cornerButtonKey == EntryKeys.SEARCH,
@@ -1594,6 +1600,7 @@ fun DelugeNavHost(
                 },
                 onBack = { navController.popBackStack() },
             )
+            }
         }
 
         composable("settings") {
@@ -2679,6 +2686,7 @@ fun DelugeNavHost(
             NetworkAppsScreen(
                 allApps = allApps,
                 blocked = networkBlocked,
+                unrestricted = networkUnrestricted,
                 applied = networkApplied,
                 pending = networkPending,
                 unknown = networkUnknown,
@@ -2689,7 +2697,6 @@ fun DelugeNavHost(
                 status = networkStatus,
                 mode = networkMode,
                 blockNewApps = networkBlockNewApps,
-                blockFreeze = networkBlockFreeze,
                 iconSizeDp = iconSizeDp,
                 onBack = { navController.popBackStack() },
                 onSetMode = { mode ->
@@ -2705,9 +2712,9 @@ fun DelugeNavHost(
                         networkStatus = app.networkManager.statusNow()
                     }
                 },
-                onSetBlocked = { appInfo, blocked ->
+                onSetAppState = { appInfo, state ->
                     scope.launch {
-                        val result = app.networkManager.setBlocked(appInfo.packageName, blocked)
+                        val result = app.networkManager.setAppState(appInfo.packageName, state)
                         if (result.noAccess) {
                             Toast.makeText(
                                 context,
@@ -2720,12 +2727,6 @@ fun DelugeNavHost(
                 },
                 onSetBlockNewApps = { enabled ->
                     scope.launch { app.prefs.setNetworkBlockNewApps(enabled) }
-                },
-                onSetBlockFreeze = { enabled ->
-                    scope.launch {
-                        app.prefs.setNetworkBlockFreeze(enabled)
-                        app.networkManager.sync()
-                    }
                 },
                 onSync = {
                     scope.launch {

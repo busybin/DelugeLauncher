@@ -35,14 +35,14 @@ enum class NetworkMode {
  */
 data class NetworkPolicy(
     val mode: NetworkMode = NetworkMode.OFF,
-    /** Explicitly cut off. Only meaningful in [NetworkMode.BLACKLIST]. */
+    /** Explicitly cut off, whatever the freeze state. */
     val blocked: Set<String> = emptySet(),
     /** Explicitly kept online. Only meaningful in [NetworkMode.WHITELIST]. */
     val allowed: Set<String> = emptySet(),
     /** A newly installed app joins the list while the firewall is on. */
     val blockNewApps: Boolean = false,
-    /** A frozen row is cut off while it is frozen, whatever method holds it. */
-    val blockFrozenApps: Boolean = false,
+    /** Frozen apps the freeze link must leave online. */
+    val unrestricted: Set<String> = emptySet(),
 ) {
     /** Whether this package should be offline under this policy, protected rows aside. */
     fun wantsBlocked(packageName: String): Boolean = when (mode) {
@@ -50,6 +50,44 @@ data class NetworkPolicy(
         NetworkMode.BLACKLIST -> packageName in blocked
         NetworkMode.WHITELIST -> packageName !in allowed
     }
+
+    /**
+     * The packages that should be offline under this policy.
+     *
+     * The explicit list wins over the freeze link and over [unrestricted]: a package on both
+     * the block list and the unrestricted set is still cut off, because that is the stronger
+     * promise the user made. [installed] is only read by the whitelist mode.
+     */
+    fun desired(
+        frozen: Set<String>,
+        installed: Set<String> = emptySet(),
+        protected: Set<String> = emptySet(),
+    ): Set<String> {
+        if (!mode.enabled) return emptySet()
+        val base = when (mode) {
+            NetworkMode.OFF -> emptySet()
+            NetworkMode.BLACKLIST -> blocked
+            NetworkMode.WHITELIST -> installed - allowed
+        }
+        return (base + (frozen - unrestricted)).filterNot { it in protected }.toSet()
+    }
+}
+
+/**
+ * The three answers a row can carry, plus the rows the firewall never touches.
+ *
+ * [BLOCKED] wins over [UNRESTRICTED] when both were stored: the explicit cut-off is the
+ * stronger promise, so a package on both lists stays offline.
+ */
+enum class NetworkAppState {
+    /** Offline while frozen, online again after a thaw. */
+    FOLLOW_FREEZE,
+    /** Offline whether or not it is frozen. */
+    BLOCKED,
+    /** Online even while it is frozen. */
+    UNRESTRICTED,
+    /** Never offered: the launcher, telephony, the home screen, the keyboard. */
+    PROTECTED,
 }
 
 /** The platform's answer, never the user's intent. */
@@ -290,6 +328,21 @@ class NetworkManager(
         if (blocked) blockLocked(listOf(packageName)) else restoreLocked(listOf(packageName))
     }
 
+    /**
+     * Stores one row's answer and reconciles the whole list against it.
+     *
+     * A full sync rather than a single block or restore: changing the answer also changes
+     * whether the freeze link applies, and the desired set is the only place that knows both.
+     */
+    suspend fun setAppState(packageName: String, state: NetworkAppState): NetworkResult = gate.withLock {
+        if (!supported()) return NetworkResult(noAccess = true)
+        if (!NetworkCommands.isPackageName(packageName)) return NetworkResult()
+        if (state == NetworkAppState.PROTECTED) return NetworkResult(skippedProtected = 1)
+        if (isProtected(packageName)) return NetworkResult(skippedProtected = 1)
+        prefs.setNetworkAppState(packageName, state)
+        syncLocked()
+    }
+
     suspend fun sync(): NetworkResult = gate.withLock { syncLocked() }
 
     /** Lifts every rule this app owns, including the pending ones. */
@@ -384,20 +437,11 @@ class NetworkManager(
         return after == true
     }
 
-    private suspend fun desiredFor(policy: NetworkPolicy): Set<String> {
-        if (!policy.mode.enabled) return emptySet()
-        val base = when (policy.mode) {
-            NetworkMode.OFF -> emptySet()
-            NetworkMode.BLACKLIST -> policy.blocked
-            NetworkMode.WHITELIST -> installedPackages() - policy.allowed
-        }
-        val frozen = if (policy.blockFrozenApps) {
-            prefs.freezeAppliedNow().map(FreezeTargetKey::packageName).toSet()
-        } else {
-            emptySet()
-        }
-        return (base + frozen).filterNot(::isProtected).toSet()
-    }
+    private suspend fun desiredFor(policy: NetworkPolicy): Set<String> = policy.desired(
+        frozen = prefs.freezeAppliedNow().map(FreezeTargetKey::packageName).toSet(),
+        installed = if (policy.mode == NetworkMode.WHITELIST) installedPackages() else emptySet(),
+        protected = protectedPackages(),
+    )
 
     private fun isProtected(packageName: String): Boolean =
         NetworkProtection.isProtected(packageName, context.packageName, protectedExtras())

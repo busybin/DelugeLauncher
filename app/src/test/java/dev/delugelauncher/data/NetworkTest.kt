@@ -97,6 +97,40 @@ class NetworkTest {
     }
 
     @Test
+    fun `the desired set follows the freeze unless unrestricted`() {
+        val policy = NetworkPolicy(
+            mode = NetworkMode.BLACKLIST,
+            blocked = setOf("com.blocked"),
+            unrestricted = setOf("com.free"),
+        )
+
+        val desired = policy.desired(
+            frozen = setOf("com.frozen", "com.free", "com.protected"),
+            protected = setOf("com.protected"),
+        )
+
+        assertEquals(setOf("com.blocked", "com.frozen"), desired)
+    }
+
+    @Test
+    fun `the block list wins over unrestricted in the desired set`() {
+        val policy = NetworkPolicy(
+            mode = NetworkMode.BLACKLIST,
+            blocked = setOf("com.both"),
+            unrestricted = setOf("com.both"),
+        )
+
+        assertEquals(setOf("com.both"), policy.desired(frozen = emptySet()))
+    }
+
+    @Test
+    fun `an off policy desires nothing`() {
+        val policy = NetworkPolicy(mode = NetworkMode.OFF, blocked = setOf("com.blocked"))
+
+        assertTrue(policy.desired(frozen = setOf("com.frozen")).isEmpty())
+    }
+
+    @Test
     fun `mode parse falls back to off`() {
         assertEquals(NetworkMode.BLACKLIST, NetworkMode.parse("BLACKLIST"))
         assertEquals(NetworkMode.OFF, NetworkMode.parse("nonsense"))

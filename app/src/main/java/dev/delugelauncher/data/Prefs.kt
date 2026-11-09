@@ -527,7 +527,7 @@ class Prefs(private val context: Context) {
         val NETWORK_PENDING = stringSetPreferencesKey("network_pending")
         val NETWORK_UNKNOWN = stringSetPreferencesKey("network_unknown")
         val NETWORK_BLOCK_NEW_APPS = booleanPreferencesKey("network_block_new_apps")
-        val NETWORK_BLOCK_FREEZE = booleanPreferencesKey("network_block_freeze")
+        val NETWORK_UNRESTRICTED = stringSetPreferencesKey("network_unrestricted")
         val NETWORK_LAST_SYNC = longPreferencesKey("network_last_sync")
     }
 
@@ -887,13 +887,33 @@ class Prefs(private val context: Context) {
         context.dataStore.edit { it[Keys.NETWORK_BLOCK_NEW_APPS] = enabled }
     }
 
-    val networkBlockFreeze: Flow<Boolean> =
-        data.map { it[Keys.NETWORK_BLOCK_FREEZE] ?: false }.distinctUntilChanged()
+    /** Frozen apps the freeze link must leave online. */
+    val networkUnrestricted: Flow<Set<String>> =
+        data.map { it[Keys.NETWORK_UNRESTRICTED] ?: emptySet() }.distinctUntilChanged()
 
-    suspend fun networkBlockFreezeNow(): Boolean = networkBlockFreeze.first()
+    suspend fun networkUnrestrictedNow(): Set<String> = networkUnrestricted.first()
 
-    suspend fun setNetworkBlockFreeze(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.NETWORK_BLOCK_FREEZE] = enabled }
+    /** Stores one row's three-state answer, keeping the two sets disjoint in one write. */
+    suspend fun setNetworkAppState(packageName: String, state: NetworkAppState) {
+        context.dataStore.edit { pref ->
+            val blocked = pref[Keys.NETWORK_BLOCKED] ?: emptySet()
+            val unrestricted = pref[Keys.NETWORK_UNRESTRICTED] ?: emptySet()
+            when (state) {
+                NetworkAppState.BLOCKED -> {
+                    pref[Keys.NETWORK_BLOCKED] = blocked + packageName
+                    pref[Keys.NETWORK_UNRESTRICTED] = unrestricted - packageName
+                }
+                NetworkAppState.UNRESTRICTED -> {
+                    pref[Keys.NETWORK_BLOCKED] = blocked - packageName
+                    pref[Keys.NETWORK_UNRESTRICTED] = unrestricted + packageName
+                }
+                NetworkAppState.FOLLOW_FREEZE -> {
+                    pref[Keys.NETWORK_BLOCKED] = blocked - packageName
+                    pref[Keys.NETWORK_UNRESTRICTED] = unrestricted - packageName
+                }
+                NetworkAppState.PROTECTED -> Unit
+            }
+        }
     }
 
     suspend fun networkLastSyncNow(): Long = data.first()[Keys.NETWORK_LAST_SYNC] ?: 0L
@@ -906,7 +926,7 @@ class Prefs(private val context: Context) {
         mode = networkModeNow(),
         blocked = networkBlockedNow(),
         blockNewApps = networkBlockNewAppsNow(),
-        blockFrozenApps = networkBlockFreezeNow(),
+        unrestricted = networkUnrestrictedNow(),
     )
 
     /** Adds flags in one transaction, so a concurrent toggle is not lost. */

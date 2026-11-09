@@ -13,7 +13,10 @@ import android.hardware.camera2.CameraMetadata
 import android.provider.MediaStore
 import androidx.core.content.ContextCompat
 import dev.delugelauncher.data.CornerAction
+import android.content.Context
+import dev.delugelauncher.data.FreezeMethod
 import dev.delugelauncher.data.FreezeOutcome
+import dev.delugelauncher.data.FreezeStatus
 import dev.delugelauncher.data.LockCapabilities
 import dev.delugelauncher.data.targetKind
 import android.graphics.Rect
@@ -131,6 +134,7 @@ import dev.delugelauncher.ui.common.FolderPickerDialog
 import dev.delugelauncher.ui.common.FreezeActions
 import dev.delugelauncher.ui.common.FreezeToast
 import dev.delugelauncher.widget.WidgetSlotActions
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -405,72 +409,13 @@ fun HomeRoute(
         appsByKey.values.mapTo(mutableSetOf()) { it.freezeKey }
     }
     val freezeActions = remember(freezeMethods, installedFreezeKeys, freezeStatus) {
-        fun fail(res: Int, label: String) {
-            Toast.makeText(context, context.getString(res, label), Toast.LENGTH_SHORT).show()
-        }
-        fun outcome(result: FreezeOutcome, label: String, failed: Int) {
-            when (result) {
-                FreezeOutcome.DONE -> Unit
-                FreezeOutcome.NO_ACCESS -> Toast.makeText(
-                    context, context.getString(R.string.freeze_needs_access), Toast.LENGTH_LONG,
-                ).show()
-                FreezeOutcome.SYSTEM_APPS_OFF -> Toast.makeText(
-                    context, context.getString(R.string.freeze_system_off_blocked), Toast.LENGTH_LONG,
-                ).show()
-                FreezeOutcome.PROTECTED -> Toast.makeText(
-                    context, context.getString(R.string.freeze_protected, label), Toast.LENGTH_LONG,
-                ).show()
-                else -> fail(failed, label)
-            }
-        }
-        FreezeActions(
-            add = { target, method ->
-                scope.launch {
-                    val message = when (app.freezeManager.addToPlan(target, method)) {
-                        FreezeOutcome.SYSTEM_APPS_OFF ->
-                            context.getString(R.string.freeze_system_off_blocked)
-                        FreezeOutcome.PROTECTED ->
-                            context.getString(R.string.freeze_protected, target.label)
-                        else -> null
-                    }
-                    if (message != null) {
-                        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
-                    }
-                }
-            },
-            freezeNow = { target ->
-                scope.launch {
-                    outcome(
-                        app.freezeManager.freeze(target),
-                        target.label,
-                        R.string.freeze_failed,
-                    )
-                }
-            },
-            unfreeze = { target ->
-                scope.launch {
-                    outcome(
-                        app.freezeManager.unfreeze(target),
-                        target.label,
-                        R.string.freeze_unfreeze_failed,
-                    )
-                }
-            },
-            remove = { target ->
-                scope.launch {
-                    outcome(
-                        app.freezeManager.removeFromPlan(target),
-                        target.label,
-                        R.string.freeze_unfreeze_failed,
-                    )
-                }
-            },
-            methodCounts = freezeMethods
-                .filterKeys { it in installedFreezeKeys }
-                .values
-                .groupingBy { it }
-                .eachCount(),
-            supports = { method, serial -> freezeStatus.offered(method, serial) },
+        buildFreezeActions(
+            app = app,
+            context = context,
+            scope = scope,
+            freezeMethods = freezeMethods,
+            installedFreezeKeys = installedFreezeKeys,
+            freezeStatus = freezeStatus,
         )
     }
     // Portrait and landscape each keep their own position and never share: turning the
@@ -2626,3 +2571,87 @@ data class HomeSettings(
 
 /** How long a private space unlock has to put the system's lock screen up before giving up. */
 private const val PRIVATE_UNLOCK_PROMPT_MS = 1500L
+
+
+/**
+ * The freeze-list answers a row menu offers.
+ *
+ * Lifted out of [HomeRoute] because that composable is already at the JVM's method size
+ * limit: the menu lambdas alone were enough to push the class file over it.
+ */
+private fun buildFreezeActions(
+    app: DelugeApp,
+    context: Context,
+    scope: CoroutineScope,
+    freezeMethods: Map<String, FreezeMethod>,
+    installedFreezeKeys: Set<String>,
+    freezeStatus: FreezeStatus,
+): FreezeActions {
+    fun fail(res: Int, label: String) {
+        Toast.makeText(context, context.getString(res, label), Toast.LENGTH_SHORT).show()
+    }
+    fun outcome(result: FreezeOutcome, label: String, failed: Int) {
+        when (result) {
+            FreezeOutcome.DONE -> Unit
+            FreezeOutcome.NO_ACCESS -> Toast.makeText(
+                context, context.getString(R.string.freeze_needs_access), Toast.LENGTH_LONG,
+            ).show()
+            FreezeOutcome.SYSTEM_APPS_OFF -> Toast.makeText(
+                context, context.getString(R.string.freeze_system_off_blocked), Toast.LENGTH_LONG,
+            ).show()
+            FreezeOutcome.PROTECTED -> Toast.makeText(
+                context, context.getString(R.string.freeze_protected, label), Toast.LENGTH_LONG,
+            ).show()
+            else -> fail(failed, label)
+        }
+    }
+    return FreezeActions(
+        add = { target, method ->
+            scope.launch {
+                val message = when (app.freezeManager.addToPlan(target, method)) {
+                    FreezeOutcome.SYSTEM_APPS_OFF ->
+                        context.getString(R.string.freeze_system_off_blocked)
+                    FreezeOutcome.PROTECTED ->
+                        context.getString(R.string.freeze_protected, target.label)
+                    else -> null
+                }
+                if (message != null) {
+                    Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                }
+            }
+        },
+        freezeNow = { target ->
+            scope.launch {
+                outcome(
+                    app.freezeManager.freeze(target),
+                    target.label,
+                    R.string.freeze_failed,
+                )
+            }
+        },
+        unfreeze = { target ->
+            scope.launch {
+                outcome(
+                    app.freezeManager.unfreeze(target),
+                    target.label,
+                    R.string.freeze_unfreeze_failed,
+                )
+            }
+        },
+        remove = { target ->
+            scope.launch {
+                outcome(
+                    app.freezeManager.removeFromPlan(target),
+                    target.label,
+                    R.string.freeze_unfreeze_failed,
+                )
+            }
+        },
+        methodCounts = freezeMethods
+            .filterKeys { it in installedFreezeKeys }
+            .values
+            .groupingBy { it }
+            .eachCount(),
+        supports = { method, serial -> freezeStatus.offered(method, serial) },
+    )
+}
