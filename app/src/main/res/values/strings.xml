@@ -813,6 +813,9 @@
     <string name="network_state_pending">Waiting for confirmation</string>
     <string name="network_state_unknown">Unconfirmed</string>
     <string name="network_state_allowed">Online</string>
+    <string name="network_col_block">Off</string>
+    <string name="network_col_app">App</string>
+    <string name="network_col_state">State</string>
     <string name="settings_group_effects">Effects</string>
     <string name="settings_status_bar">Status bar</string>
     <string name="settings_status_bar_detail">Choose where it hides and how long it stays.</string>
