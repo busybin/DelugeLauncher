@@ -55,6 +55,8 @@ import dev.delugelauncher.DelugeApp
 import android.widget.Toast
 import dev.delugelauncher.data.IconShape
 import dev.delugelauncher.data.IconPackRepository
+import dev.delugelauncher.data.NetworkStatus
+import dev.delugelauncher.ui.network.NetworkAppsScreen
 import dev.delugelauncher.data.AppFont
 import dev.delugelauncher.data.ColorSchemeChoice
 import dev.delugelauncher.data.CornerAction
@@ -605,6 +607,13 @@ fun DelugeNavHost(
     val freezeSort by app.prefs.freezeSort.collectAsState(initial = FreezeSort.NAME_ASC)
     val freezeQuery by app.prefs.freezeQuery.collectAsState(initial = "")
     val freezeStatus by app.freezeManager.status.collectAsState()
+    val networkMode by app.prefs.networkMode.collectAsState(initial = dev.delugelauncher.data.NetworkMode.OFF)
+    val networkBlocked by app.prefs.networkBlocked.collectAsState(initial = emptySet())
+    val networkApplied by app.prefs.networkApplied.collectAsState(initial = emptySet())
+    val networkPending by app.prefs.networkPending.collectAsState(initial = emptySet())
+    val networkUnknown by app.prefs.networkUnknown.collectAsState(initial = emptySet())
+    val networkBlockNewApps by app.prefs.networkBlockNewApps.collectAsState(initial = false)
+    val networkBlockFreeze by app.prefs.networkBlockFreeze.collectAsState(initial = false)
     val favoriteKeys by app.prefs.favorites.collectAsState(initial = emptyList())
     val frequentExcluded by app.prefs.frequentExcluded.collectAsState(initial = emptySet())
     val favoritesEverSet by app.prefs.favoritesEverSet.collectAsState(initial = true)
@@ -1877,6 +1886,9 @@ fun DelugeNavHost(
                 freezeHasAccess = freezeStatus.access != dev.delugelauncher.data.FreezeAccess.NONE,
                 freezeAccessChecked = freezeStatus.checked,
                 onOpenFreezeApps = { navController.navigate("settings/freeze") },
+                networkCount = networkApplied.size,
+                networkHasAccess = freezeStatus.access != dev.delugelauncher.data.FreezeAccess.NONE,
+                onOpenNetwork = { navController.navigate("settings/network") },
                 externalControlEnabled = externalControlEnabled,
                 onSetExternalControl = { enabled ->
                     scope.launch { app.prefs.setExternalControlEnabled(enabled) }
@@ -2677,6 +2689,83 @@ fun DelugeNavHost(
                 onNavigateAccess = { navController.navigate("settings/access") },
                 onNavigateMethods = { navController.navigate("settings/freeze/methods") },
                 onBack = { navController.popBackStack() },
+            )
+        }
+
+        composable("settings/network") {
+            // The chain switch is not stored anywhere by the system, so the page asks once on
+            // entry instead of trusting the last write.
+            var networkStatus by remember {
+                mutableStateOf(
+                    NetworkStatus(
+                        supported = android.os.Build.VERSION.SDK_INT >= 30,
+                        available = freezeStatus.access != dev.delugelauncher.data.FreezeAccess.NONE,
+                    ),
+                )
+            }
+            LaunchedEffect(freezeStatus.checked, networkApplied, networkPending, networkUnknown) {
+                if (!freezeStatus.checked) return@LaunchedEffect
+                networkStatus = withContext(Dispatchers.IO) { app.networkManager.statusNow() }
+            }
+            val protectedPackages = remember(networkMode, allApps) {
+                // The same guard list the manager enforces, so a greyed-out row here is a row
+                // the shell would refuse anyway.
+                app.networkManager.protectedPackages()
+            }
+            NetworkAppsScreen(
+                allApps = allApps,
+                blocked = networkBlocked,
+                applied = networkApplied,
+                pending = networkPending,
+                unknown = networkUnknown,
+                protectedPackages = protectedPackages,
+                status = networkStatus,
+                mode = networkMode,
+                blockNewApps = networkBlockNewApps,
+                blockFreeze = networkBlockFreeze,
+                iconSizeDp = iconSizeDp,
+                onBack = { navController.popBackStack() },
+                onSetMode = { mode ->
+                    scope.launch {
+                        val result = app.networkManager.setMode(mode)
+                        if (result.noAccess) {
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.network_needs_access),
+                                Toast.LENGTH_LONG,
+                            ).show()
+                        }
+                        networkStatus = app.networkManager.statusNow()
+                    }
+                },
+                onSetBlocked = { appInfo, blocked ->
+                    scope.launch {
+                        val result = app.networkManager.setBlocked(appInfo.packageName, blocked)
+                        if (result.noAccess) {
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.network_needs_access),
+                                Toast.LENGTH_LONG,
+                            ).show()
+                        }
+                        networkStatus = app.networkManager.statusNow()
+                    }
+                },
+                onSetBlockNewApps = { enabled ->
+                    scope.launch { app.prefs.setNetworkBlockNewApps(enabled) }
+                },
+                onSetBlockFreeze = { enabled ->
+                    scope.launch {
+                        app.prefs.setNetworkBlockFreeze(enabled)
+                        app.networkManager.sync()
+                    }
+                },
+                onSync = {
+                    scope.launch {
+                        app.networkManager.sync()
+                        networkStatus = app.networkManager.statusNow()
+                    }
+                },
             )
         }
 

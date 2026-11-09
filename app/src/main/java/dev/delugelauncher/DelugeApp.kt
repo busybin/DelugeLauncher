@@ -7,6 +7,8 @@ import android.app.Application
 import dev.delugelauncher.data.AppLock
 import dev.delugelauncher.data.AppRepository
 import dev.delugelauncher.data.FreezeManager
+import dev.delugelauncher.data.FreezeNetworkShell
+import dev.delugelauncher.data.NetworkManager
 import dev.delugelauncher.data.IconPackRepository
 import dev.delugelauncher.data.CrashLog
 import dev.delugelauncher.data.Prefs
@@ -41,6 +43,8 @@ class DelugeApp : Application() {
         private set
     lateinit var freezeManager: FreezeManager
         private set
+    lateinit var networkManager: NetworkManager
+        private set
     lateinit var iconPackRepository: IconPackRepository
         private set
     lateinit var widgetHost: DelugeAppWidgetHost
@@ -73,6 +77,7 @@ class DelugeApp : Application() {
         CrashLog.install(this)
         prefs = Prefs(this)
         freezeManager = FreezeManager(this, prefs)
+        networkManager = NetworkManager(this, prefs, FreezeNetworkShell(freezeManager.networkShell))
         appRepository = AppRepository(this, prefs, appScope, freezeManager)
         // The status the settings and access screens draw is a probe, not a default. Do it
         // once, off the main thread, before the first frame can show "no access".
@@ -97,6 +102,10 @@ class DelugeApp : Application() {
         appScope.launch {
             freezeManager.changes.filter { it > 0 }.collect {
                 runCatching { freezeManager.writeBackup() }
+                // A row marked permanent is cut off while it is frozen; a freeze or release
+                // is the moment that list changes, so the firewall is reconciled here rather
+                // than only when its own page is open.
+                if (prefs.networkBlockFreezeNow()) runCatching { networkManager.sync() }
             }
         }
         // Pinning is a change to the freeze record too, but it goes through the list setter

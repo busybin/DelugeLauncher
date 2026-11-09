@@ -1,0 +1,128 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+package dev.delugelauncher.ui.network
+
+import android.content.ComponentName
+import dev.delugelauncher.data.AppInfo
+import dev.delugelauncher.data.EntryKind
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * The page's pure half: one row per package, the readback deciding the label, protected rows
+ * marked rather than hidden, and the search box reaching the package name.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class NetworkUiTest {
+
+    private fun app(
+        id: String,
+        label: String = id,
+        system: Boolean = false,
+        kind: EntryKind = EntryKind.APP,
+        userSerial: Long = 0L,
+    ) = AppInfo(
+        componentName = ComponentName("com.example.$id", "com.example.$id.Main"),
+        label = label,
+        system = system,
+        kind = kind,
+        userSerial = userSerial,
+    )
+
+    @Test
+    fun `readback decides the row state`() {
+        val rows = NetworkUi.rows(
+            apps = listOf(app("a"), app("b"), app("c"), app("d")),
+            blocked = setOf("com.example.a", "com.example.b", "com.example.c"),
+            applied = setOf("com.example.a"),
+            pending = setOf("com.example.b"),
+            unknown = setOf("com.example.c"),
+            protectedPackages = emptySet(),
+        ).associateBy { it.packageName }
+
+        assertEquals(NetworkRowState.BLOCKED, rows.getValue("com.example.a").state)
+        assertEquals(NetworkRowState.PENDING, rows.getValue("com.example.b").state)
+        assertEquals(NetworkRowState.UNKNOWN, rows.getValue("com.example.c").state)
+        assertEquals(NetworkRowState.ALLOWED, rows.getValue("com.example.d").state)
+    }
+
+    @Test
+    fun `a protected row is never blocked even when the list says so`() {
+        val rows = NetworkUi.rows(
+            apps = listOf(app("phone")),
+            blocked = setOf("com.example.phone"),
+            applied = setOf("com.example.phone"),
+            pending = emptySet(),
+            unknown = emptySet(),
+            protectedPackages = setOf("com.example.phone"),
+        )
+
+        assertEquals(NetworkRowState.PROTECTED, rows.single().state)
+        assertFalse(rows.single().blocked)
+    }
+
+    @Test
+    fun `one row per package across profiles`() {
+        val rows = NetworkUi.rows(
+            apps = listOf(app("a"), app("a", userSerial = 10L)),
+            blocked = emptySet(),
+            applied = emptySet(),
+            pending = emptySet(),
+            unknown = emptySet(),
+            protectedPackages = emptySet(),
+        )
+
+        assertEquals(1, rows.size)
+    }
+
+    @Test
+    fun `shortcuts are not app rows`() {
+        val rows = NetworkUi.rows(
+            apps = listOf(app("a"), app("s", kind = EntryKind.SHORTCUT)),
+            blocked = emptySet(),
+            applied = emptySet(),
+            pending = emptySet(),
+            unknown = emptySet(),
+            protectedPackages = emptySet(),
+        )
+
+        assertEquals(listOf("com.example.a"), rows.map { it.packageName })
+    }
+
+    @Test
+    fun `search reaches the label and the package name`() {
+        val apps = listOf(app("alpha", label = "Alpha"), app("beta", label = "Beta"))
+
+        val byLabel = NetworkUi.rows(apps, emptySet(), emptySet(), emptySet(), emptySet(), emptySet(), "alph")
+        val byPackage = NetworkUi.rows(apps, emptySet(), emptySet(), emptySet(), emptySet(), emptySet(), "example.beta")
+
+        assertEquals(listOf("com.example.alpha"), byLabel.map { it.packageName })
+        assertEquals(listOf("com.example.beta"), byPackage.map { it.packageName })
+    }
+
+    @Test
+    fun `system apps can be hidden`() {
+        val apps = listOf(app("user"), app("system", system = true))
+
+        val rows = NetworkUi.rows(
+            apps, emptySet(), emptySet(), emptySet(), emptySet(), emptySet(), showSystem = false,
+        )
+
+        assertEquals(listOf("com.example.user"), rows.map { it.packageName })
+        assertTrue(rows.none { it.app.system })
+    }
+
+    @Test
+    fun `rows sort by label`() {
+        val apps = listOf(app("c", label = "Charlie"), app("a", label = "alpha"), app("b", label = "Bravo"))
+
+        val rows = NetworkUi.rows(apps, emptySet(), emptySet(), emptySet(), emptySet(), emptySet())
+
+        assertEquals(listOf("alpha", "Bravo", "Charlie"), rows.map { it.app.label })
+    }
+}

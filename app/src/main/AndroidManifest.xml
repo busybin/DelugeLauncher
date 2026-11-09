@@ -226,6 +226,17 @@
             </intent-filter>
         </receiver>
 
+        <!-- Installs and removals, so "block new apps" is not a switch that only works once. -->
+        <receiver
+            android:name=".service.NetworkPackageReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.PACKAGE_ADDED" />
+                <action android:name="android.intent.action.PACKAGE_FULLY_REMOVED" />
+                <data android:scheme="package" />
+            </intent-filter>
+        </receiver>
+
         <!-- Optional device-owner channel: lets the launcher suspend and hide apps without
              root or Shizuku. Not exported; only the system binds a device admin. -->
         <receiver
@@ -287,6 +298,18 @@
             android:exported="true"
             android:icon="@drawable/ic_freeze_notification"
             android:label="@string/freeze_tile_label"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <!-- One tap in the shade: the per-app firewall on or off. -->
+        <service
+            android:name=".service.NetworkTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_network_off"
+            android:label="@string/network_title"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />

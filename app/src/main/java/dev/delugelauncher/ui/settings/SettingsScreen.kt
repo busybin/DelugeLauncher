@@ -383,6 +383,11 @@ class SettingsScreenModel(
     /** Whether the access probe has answered yet; until then the rows say "checking". */
     val freezeAccessChecked: Boolean,
     val onOpenFreezeApps: () -> Unit,
+    /** How many apps the per-app firewall is keeping offline, for the settings row. */
+    val networkCount: Int,
+    /** Whether root or Shizuku is available; without one the network row is greyed out. */
+    val networkHasAccess: Boolean,
+    val onOpenNetwork: () -> Unit,
     /** Whether scripts and links may drive the freeze list. Off unless switched on here. */
     val externalControlEnabled: Boolean,
     val onSetExternalControl: (Boolean) -> Unit,
@@ -1356,6 +1361,22 @@ fun SettingsScreen(model: SettingsScreenModel) {
                 enabled = freezeAccessChecked && freezeHasAccess,
             )
         },
+        SettingsEntry(
+            SettingsSection.NETWORK, stringResource(R.string.network_firewall),
+            "network firewall internet wifi data block offline chain3",
+        ) {
+            BackupRow(
+                label = stringResource(R.string.network_firewall),
+                detail = when {
+                    !networkHasAccess -> stringResource(R.string.network_needs_access)
+                    networkCount == 0 -> stringResource(R.string.network_status_none)
+                    else -> stringResource(R.string.network_status_applied, networkCount)
+                },
+                onClick = onOpenNetwork,
+                leading = DelugeIcons.LinkOff,
+                enabled = networkHasAccess,
+            )
+        },
         // The automation doors are exported; this switch is what makes them closed by default.
         SettingsEntry(
             SettingsSection.FREEZE, stringResource(R.string.settings_external_control),
@@ -1995,7 +2016,8 @@ private fun sectionColors(card: SettingsCard): Pair<Color, Color> {
             colors.primaryContainer to colors.onPrimaryContainer
         SettingsCard.HOME, SettingsCard.GESTURES, SettingsCard.NOTIFICATIONS ->
             colors.primaryContainer.copy(alpha = 0.72f) to colors.onPrimaryContainer
-        SettingsCard.APP_LIST, SettingsCard.STRIP, SettingsCard.SYSTEM, SettingsCard.FREEZE ->
+        SettingsCard.APP_LIST, SettingsCard.STRIP, SettingsCard.SYSTEM, SettingsCard.FREEZE,
+        SettingsCard.NETWORK ->
             colors.surfaceContainerHighest to colors.onSurfaceVariant
     }
 }
@@ -2652,6 +2674,8 @@ private enum class SettingsCard(@StringRes val labelRes: Int, val icon: ImageVec
     // Freezing is its own destination: it is the one card that changes what the device does
     // to other apps, and it used to sit two taps deep inside Apps & privacy.
     FREEZE(R.string.settings_group_freezing, DelugeIcons.Freeze),
+    // The firewall changes what other apps can reach, so it gets its own card next to freezing.
+    NETWORK(R.string.settings_group_network, DelugeIcons.LinkOff),
     SYSTEM(R.string.settings_section_system, Icons.Filled.Settings),
 }
 
@@ -2688,6 +2712,7 @@ private enum class SettingsSection(
     APPS(R.string.settings_section_apps, DelugeIcons.Checklist, SettingsCard.APPS),
     PROTECTION(R.string.settings_group_protection, Icons.Filled.Lock, SettingsCard.APPS),
     FREEZE(R.string.settings_group_freezing, DelugeIcons.Freeze, SettingsCard.FREEZE),
+    NETWORK(R.string.settings_group_network, DelugeIcons.LinkOff, SettingsCard.NETWORK),
     BACKUP(R.string.settings_section_backup, Icons.Filled.Refresh, SettingsCard.SYSTEM),
     UPDATES(R.string.settings_group_updates, Icons.Filled.Refresh, SettingsCard.SYSTEM),
     ABOUT(R.string.settings_section_about, Icons.Filled.Info, SettingsCard.SYSTEM),

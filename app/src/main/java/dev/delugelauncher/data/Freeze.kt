@@ -1005,6 +1005,8 @@ data class FreezeRow(
 class FreezeManager(private val context: Context, private val prefs: Prefs) {
 
     private val shell = FreezeShell(context)
+    /** The firewall shares the freeze list's privileged channel; same identity, same limits. */
+    internal val networkShell: FreezeShell get() = shell
     private val binder = FreezeBinder(context)
     private val policy = DeviceOwnerPolicy(context)
     private val deepFreeze = DeepFreeze(prefs, shell, ::targetOf)
@@ -1090,6 +1092,9 @@ class FreezeManager(private val context: Context, private val prefs: Prefs) {
      * reason; Shizuku already granted is the one channel that can answer silently.
      */
     fun canUseBackupQuietly(): Boolean = shell.quietAccess()
+
+    /** Whether the privileged channel answers without a prompt; the firewall shares it. */
+    fun hasQuietAccess(): Boolean = shell.quietAccess()
 
     /** Whether there is anything worth writing at a cold start. */
     suspend fun hasFreezePlan(): Boolean =

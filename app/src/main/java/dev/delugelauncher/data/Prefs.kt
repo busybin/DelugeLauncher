@@ -522,6 +522,16 @@ class Prefs(private val context: Context) {
         val FREEZE_STATE_FILTER = stringPreferencesKey("freeze_state_filter")
         val FREEZE_SORT = stringPreferencesKey("freeze_sort")
         val FREEZE_QUERY = stringPreferencesKey("freeze_query")
+        // Per-app network firewall. chain3 keeps no state of its own, so the intent and the
+        // readback are stored separately: applied is a cache, never the truth.
+        val NETWORK_MODE = stringPreferencesKey("network_mode")
+        val NETWORK_BLOCKED = stringSetPreferencesKey("network_blocked")
+        val NETWORK_APPLIED = stringSetPreferencesKey("network_applied")
+        val NETWORK_PENDING = stringSetPreferencesKey("network_pending")
+        val NETWORK_UNKNOWN = stringSetPreferencesKey("network_unknown")
+        val NETWORK_BLOCK_NEW_APPS = booleanPreferencesKey("network_block_new_apps")
+        val NETWORK_BLOCK_FREEZE = booleanPreferencesKey("network_block_freeze")
+        val NETWORK_LAST_SYNC = longPreferencesKey("network_last_sync")
     }
 
     /** Every padding a user can set by hand; their presence is what retires the first-run layout. */
@@ -832,6 +842,90 @@ class Prefs(private val context: Context) {
     suspend fun setFreezePermanentKeys(keys: Set<String>) {
         context.dataStore.edit { pref -> pref[Keys.FREEZE_PERMANENT] = keys }
     }
+
+    // --- per-app network firewall (chain3) ---
+
+    val networkMode: Flow<NetworkMode> =
+        data.map { NetworkMode.parse(it[Keys.NETWORK_MODE]) }.distinctUntilChanged()
+
+    suspend fun networkModeNow(): NetworkMode = networkMode.first()
+
+    suspend fun setNetworkMode(mode: NetworkMode) {
+        context.dataStore.edit { it[Keys.NETWORK_MODE] = mode.name }
+    }
+
+    /** Packages the user cut off explicitly; the list the page edits. */
+    val networkBlocked: Flow<Set<String>> =
+        data.map { it[Keys.NETWORK_BLOCKED] ?: emptySet() }.distinctUntilChanged()
+
+    suspend fun networkBlockedNow(): Set<String> = networkBlocked.first()
+
+    suspend fun setNetworkBlocked(packageName: String, blocked: Boolean) {
+        context.dataStore.edit { pref ->
+            val current = pref[Keys.NETWORK_BLOCKED] ?: emptySet()
+            pref[Keys.NETWORK_BLOCKED] = if (blocked) current + packageName else current - packageName
+        }
+    }
+
+    suspend fun setNetworkBlockedPackages(packages: Set<String>) {
+        context.dataStore.edit { it[Keys.NETWORK_BLOCKED] = packages }
+    }
+
+    /** Packages the platform confirmed as denied. A cache, not the source of truth. */
+    val networkApplied: Flow<Set<String>> =
+        data.map { it[Keys.NETWORK_APPLIED] ?: emptySet() }.distinctUntilChanged()
+
+    suspend fun networkAppliedNow(): Set<String> = networkApplied.first()
+
+    val networkPending: Flow<Set<String>> =
+        data.map { it[Keys.NETWORK_PENDING] ?: emptySet() }.distinctUntilChanged()
+
+    suspend fun networkPendingNow(): Set<String> = networkPending.first()
+
+    val networkUnknown: Flow<Set<String>> =
+        data.map { it[Keys.NETWORK_UNKNOWN] ?: emptySet() }.distinctUntilChanged()
+
+    suspend fun networkUnknownNow(): Set<String> = networkUnknown.first()
+
+    /** One write for all three readback buckets, so a page cannot see half a sync. */
+    suspend fun setNetworkState(applied: Set<String>, pending: Set<String>, unknown: Set<String>) {
+        context.dataStore.edit { pref ->
+            pref[Keys.NETWORK_APPLIED] = applied
+            pref[Keys.NETWORK_PENDING] = pending
+            pref[Keys.NETWORK_UNKNOWN] = unknown
+        }
+    }
+
+    val networkBlockNewApps: Flow<Boolean> =
+        data.map { it[Keys.NETWORK_BLOCK_NEW_APPS] ?: false }.distinctUntilChanged()
+
+    suspend fun networkBlockNewAppsNow(): Boolean = networkBlockNewApps.first()
+
+    suspend fun setNetworkBlockNewApps(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.NETWORK_BLOCK_NEW_APPS] = enabled }
+    }
+
+    val networkBlockFreeze: Flow<Boolean> =
+        data.map { it[Keys.NETWORK_BLOCK_FREEZE] ?: false }.distinctUntilChanged()
+
+    suspend fun networkBlockFreezeNow(): Boolean = networkBlockFreeze.first()
+
+    suspend fun setNetworkBlockFreeze(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.NETWORK_BLOCK_FREEZE] = enabled }
+    }
+
+    suspend fun networkLastSyncNow(): Long = data.first()[Keys.NETWORK_LAST_SYNC] ?: 0L
+
+    suspend fun setNetworkLastSync(at: Long) {
+        context.dataStore.edit { it[Keys.NETWORK_LAST_SYNC] = at }
+    }
+
+    suspend fun networkPolicyNow(): NetworkPolicy = NetworkPolicy(
+        mode = networkModeNow(),
+        blocked = networkBlockedNow(),
+        blockNewApps = networkBlockNewAppsNow(),
+        blockPermanentFreezes = networkBlockFreezeNow(),
+    )
 
     /** Adds flags in one transaction, so a concurrent toggle is not lost. */
     suspend fun addFreezePermanentKeys(keys: Set<String>) {
