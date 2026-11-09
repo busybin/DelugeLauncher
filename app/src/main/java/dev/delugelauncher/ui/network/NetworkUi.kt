@@ -23,8 +23,10 @@ data class NetworkRow(
     val app: AppInfo,
     val blocked: Boolean,
     val state: NetworkRowState,
-    /** The freeze link owns this row's rule: the toggle may not override it. */
+    /** The freeze link is holding this row offline right now. */
     val freezeLinked: Boolean = false,
+    /** The row is on the explicit block list, which outlives a thaw. */
+    val explicitBlocked: Boolean = false,
 ) {
     val packageName: String get() = app.packageName
 }
@@ -70,6 +72,7 @@ object NetworkUi {
                 blocked = wants,
                 state = state,
                 freezeLinked = freezeLinked,
+                explicitBlocked = app.packageName in blocked,
             )
         }
         return rows.sortedWith(

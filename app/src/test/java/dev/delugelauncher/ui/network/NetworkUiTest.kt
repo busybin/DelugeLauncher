@@ -81,7 +81,26 @@ class NetworkUiTest {
 
         assertTrue(rows.single().blocked)
         assertTrue(rows.single().freezeLinked)
+        assertFalse(rows.single().explicitBlocked)
         assertEquals(NetworkRowState.BLOCKED, rows.single().state)
+    }
+
+    @Test
+    fun `a frozen row on the explicit list is kept after a thaw`() {
+        val rows = NetworkUi.rows(
+            apps = listOf(app("a")),
+            blocked = setOf("com.example.a"),
+            applied = setOf("com.example.a"),
+            pending = emptySet(),
+            unknown = emptySet(),
+            protectedPackages = emptySet(),
+            frozenPackages = setOf("com.example.a"),
+            blockFreeze = true,
+        )
+
+        assertTrue(rows.single().blocked)
+        assertTrue(rows.single().freezeLinked)
+        assertTrue(rows.single().explicitBlocked)
     }
 
     @Test

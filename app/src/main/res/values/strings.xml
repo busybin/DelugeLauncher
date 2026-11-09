@@ -811,6 +811,7 @@
     <string name="network_state_protected">Protected</string>
     <string name="network_state_blocked">Offline</string>
     <string name="network_state_frozen">Frozen</string>
+    <string name="network_state_frozen_kept">Frozen · kept</string>
     <string name="network_state_pending">Waiting for confirmation</string>
     <string name="network_state_unknown">Unconfirmed</string>
     <string name="network_state_allowed">Online</string>

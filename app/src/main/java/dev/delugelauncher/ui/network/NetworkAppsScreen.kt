@@ -66,7 +66,7 @@ import dev.delugelauncher.ui.settings.positiveMarkColor
 /** The toggle's column, shared by the row and the header so the two cannot drift. */
 private val TOGGLE_COLUMN = 56.dp
 private val ICON_COLUMN = 28.dp
-private val STATE_COLUMN = 96.dp
+private val STATE_COLUMN = 120.dp
 
 /**
  * The per-app firewall, in the shape the freeze page settled on: a state card, then one
@@ -206,9 +206,8 @@ fun NetworkAppsScreen(
                     NetworkRowCard(
                         row = row,
                         iconSizeDp = iconSizeDp,
-                        enabled = usable && row.state != NetworkRowState.PROTECTED &&
-                            !row.freezeLinked,
-                        onToggle = { onSetBlocked(row.app, !row.blocked) },
+                        enabled = usable && row.state != NetworkRowState.PROTECTED,
+                        onToggle = { onSetBlocked(row.app, !row.explicitBlocked) },
                     )
                 }
             }
@@ -390,7 +389,13 @@ private fun NetworkRowCard(
             )
             Text(
                 text = if (row.freezeLinked && row.state == NetworkRowState.BLOCKED) {
-                    stringResource(R.string.network_state_frozen)
+                    stringResource(
+                        if (row.explicitBlocked) {
+                            R.string.network_state_frozen_kept
+                        } else {
+                            R.string.network_state_frozen
+                        }
+                    )
                 } else {
                     stateLabel(row.state)
                 },
