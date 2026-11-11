@@ -2,10 +2,14 @@
 package dev.delugelauncher.ui.common
 
 import android.widget.Toast
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -14,8 +18,12 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import dev.delugelauncher.DelugeApp
 import dev.delugelauncher.R
 import dev.delugelauncher.data.AppInfo
@@ -48,9 +56,52 @@ class NetworkActions(
  */
 val LocalNetworkActions = staticCompositionLocalOf<NetworkActions?> { null }
 
-/** The three network answers, the current one marked with a check. */
+/**
+ * The single network entry a row menu offers: what the app does now, and a way in.
+ *
+ * The three answers live one level down in [NetworkSubmenu], so a long-press menu stays about
+ * the whole row rather than growing three lines of firewall policy.
+ */
 @Composable
 fun NetworkMenuItems(
+    app: AppInfo,
+    actions: NetworkActions?,
+    onDismissMenu: () -> Unit,
+    onOpenSubmenu: () -> Unit,
+) {
+    if (actions == null) return
+    if (app.kind != EntryKind.APP) return
+    val current = actions.stateOf(app.packageName) ?: return
+    DropdownMenuItem(
+        text = { Text(stringResource(R.string.network_title)) },
+        leadingIcon = { Icon(DelugeIcons.LinkOff, contentDescription = null) },
+        trailingIcon = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = stringResource(networkStateLabel(current)),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+                Icon(
+                    DelugeIcons.ArrowForwardIos,
+                    contentDescription = null,
+                    modifier = Modifier
+                        .padding(start = 6.dp)
+                        .size(14.dp),
+                )
+            }
+        },
+        onClick = {
+            onDismissMenu()
+            onOpenSubmenu()
+        },
+    )
+}
+
+/** The three network answers, the current one marked with a check. */
+@Composable
+fun NetworkSubmenu(
     app: AppInfo,
     actions: NetworkActions?,
     onDismissMenu: () -> Unit,
@@ -63,6 +114,7 @@ fun NetworkMenuItems(
         current = current,
         state = NetworkAppState.FOLLOW_FREEZE,
         label = R.string.network_state_follow,
+        icon = DelugeIcons.Freeze,
         actions = actions,
         onDismissMenu = onDismissMenu,
     )
@@ -71,6 +123,7 @@ fun NetworkMenuItems(
         current = current,
         state = NetworkAppState.BLOCKED,
         label = R.string.network_state_blocked,
+        icon = DelugeIcons.Block,
         actions = actions,
         onDismissMenu = onDismissMenu,
     )
@@ -79,6 +132,7 @@ fun NetworkMenuItems(
         current = current,
         state = NetworkAppState.UNRESTRICTED,
         label = R.string.network_state_unrestricted,
+        icon = DelugeIcons.Language,
         actions = actions,
         onDismissMenu = onDismissMenu,
     )
@@ -90,11 +144,13 @@ private fun NetworkStateItem(
     current: NetworkAppState,
     state: NetworkAppState,
     label: Int,
+    icon: ImageVector,
     actions: NetworkActions,
     onDismissMenu: () -> Unit,
 ) {
     DropdownMenuItem(
         text = { Text(stringResource(label)) },
+        leadingIcon = { Icon(icon, contentDescription = null) },
         trailingIcon = {
             if (current == state) {
                 Icon(Icons.Filled.Check, contentDescription = null)
@@ -105,6 +161,13 @@ private fun NetworkStateItem(
             if (current != state) actions.setState(app, state)
         },
     )
+}
+
+private fun networkStateLabel(state: NetworkAppState): Int = when (state) {
+    NetworkAppState.FOLLOW_FREEZE -> R.string.network_state_follow
+    NetworkAppState.BLOCKED -> R.string.network_state_blocked
+    NetworkAppState.UNRESTRICTED -> R.string.network_state_unrestricted
+    NetworkAppState.PROTECTED -> R.string.network_state_protected
 }
 
 /**

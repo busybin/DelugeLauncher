@@ -166,6 +166,7 @@ import dev.delugelauncher.ui.common.FreezeActions
 import dev.delugelauncher.ui.common.FreezeMenuItems
 import dev.delugelauncher.ui.common.LocalNetworkActions
 import dev.delugelauncher.ui.common.NetworkMenuItems
+import dev.delugelauncher.ui.common.NetworkSubmenu
 import dev.delugelauncher.ui.common.FreezeRemoveMenuItem
 import dev.delugelauncher.ui.common.FreezeMethodDialog
 import dev.delugelauncher.ui.common.TouchAnchoredMenu
@@ -1906,10 +1907,17 @@ private fun FavoriteRow(
         AppShortcutMenu(app, shortcutMenu, labelSizeSp) { shortcutMenu = false }
 
         var moreMenu by remember { mutableStateOf(false) }
+        // The network answers open one level down, from a single row in this menu.
+        var networkMenu by remember { mutableStateOf(false) }
         // The favorite's first level is about the row in front of you: lock it, put it in
         // the private space, take it off the home screen, or go one step deeper. Editing
         // and app management are not what a press on a favorite usually means.
-        LaunchedEffect(menuExpanded) { if (menuExpanded) moreMenu = false }
+        LaunchedEffect(menuExpanded) {
+            if (menuExpanded) {
+                moreMenu = false
+                networkMenu = false
+            }
+        }
         TouchAnchoredMenu(expanded = menuExpanded, offset = menuOffset, onDismissRequest = onDismissMenu) {
             if (app.kind == EntryKind.APP) {
                 DropdownMenuItem(
@@ -1940,6 +1948,7 @@ private fun FavoriteRow(
                     app = app,
                     actions = LocalNetworkActions.current,
                     onDismissMenu = onDismissMenu,
+                    onOpenSubmenu = { networkMenu = true },
                 )
                 // A locked app must be unlocked before it can be hidden, as in the app list:
                 // hiding is a launcher action and the lock still owns the package state.
@@ -2016,6 +2025,20 @@ private fun FavoriteRow(
                         onClick = { moreMenu = false; onUninstall() },
                     )
                 }
+            }
+        }
+
+        if (networkMenu) {
+            TouchAnchoredMenu(
+                expanded = true,
+                offset = menuOffset,
+                onDismissRequest = { networkMenu = false },
+            ) {
+                NetworkSubmenu(
+                    app = app,
+                    actions = LocalNetworkActions.current,
+                    onDismissMenu = { networkMenu = false },
+                )
             }
         }
 
@@ -2127,6 +2150,8 @@ private fun FolderRow(
     val density = LocalDensity.current
     // Which member is showing its menu, and where the press that opened it landed.
     var memberMenuFor by remember { mutableStateOf<String?>(null) }
+    // Which member has its network answers open, one level below that menu.
+    var memberNetworkFor by remember { mutableStateOf<String?>(null) }
     // Which member is picking a freeze method. By key rather than a flag: the dialog has to
     // outlive the menu it came from, and the member it belongs to has to survive that too.
     var memberFreezeChoosing by remember { mutableStateOf<String?>(null) }
@@ -2457,6 +2482,10 @@ private fun FolderRow(
                                 app = member,
                                 actions = LocalNetworkActions.current,
                                 onDismissMenu = { memberMenuFor = null },
+                                onOpenSubmenu = {
+                                    memberMenuFor = null
+                                    memberNetworkFor = member.key
+                                },
                             )
                         }
                         if (member.kind == EntryKind.SHORTCUT) {
@@ -2510,6 +2539,23 @@ private fun FolderRow(
                         modifier = Modifier.padding(start = (sidePaddingDp + 24).dp, top = 4.dp, bottom = 4.dp),
                     )
                 }
+            }
+        }
+
+        // A member's network answers, resolved by key so one removed by a package event in
+        // the meantime simply closes the menu.
+        val networkTarget = members.firstOrNull { it.key == memberNetworkFor }
+        if (networkTarget != null) {
+            TouchAnchoredMenu(
+                expanded = true,
+                offset = memberMenuOffset,
+                onDismissRequest = { memberNetworkFor = null },
+            ) {
+                NetworkSubmenu(
+                    app = networkTarget,
+                    actions = LocalNetworkActions.current,
+                    onDismissMenu = { memberNetworkFor = null },
+                )
             }
         }
 
