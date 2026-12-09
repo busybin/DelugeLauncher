@@ -453,12 +453,18 @@ fun AppListScreen(
     // The underline must belong to the query the visible results were filtered with, not to
     // a newer one the debounced search has not answered yet.
     var displayTerm by remember { mutableStateOf("") }
+    // Whether the last pass through the effect below was a search. Only the way back out of
+    // one invalidates the letter a finger picked: clearing on every pass would also throw
+    // away a placement that is still under a finger while the list changes under it.
+    var wasSearching by remember { mutableStateOf(false) }
     LaunchedEffect(model, searchModel, query, searchEnabled) {
+        val leftSearch = wasSearching && !searching
+        wasSearching = searching
         if (!searching) {
             // The letters the finger last picked point into the rows of the filtered list.
             // Clearing the query swaps the rows back for the whole list an instant later, and
             // a stale placement would scroll straight back to that old letter.
-            scrub.clearPlacement()
+            if (leftSearch) scrub.clearPlacement()
             displayModel = model
             displayTerm = ""
             return@LaunchedEffect
