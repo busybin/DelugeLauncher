@@ -36,6 +36,10 @@ data class ClockWidgetConfig(
     /** "in 20 minutes" rather than a clock time. Reads better, goes stale. */
     val agendaRelative: Boolean,
     val showAlarm: Boolean,
+    /** A dot in each event's calendar color before it. */
+    val agendaColors: Boolean = false,
+    /** Calendars left off the widget. Left off rather than chosen, so a new one shows. */
+    val agendaHiddenCalendars: Set<Long> = emptySet(),
     val textColor: Int,
     val timeOpacity: Int,
     val dateOpacity: Int,
@@ -103,8 +107,8 @@ data class ClockWidgetConfig(
         /** Zero is the rows as they were drawn before this was settable. */
         val GAP_RANGE = 0..64
 
-        /** More than three and the widget is an agenda rather than a clock. */
-        val AGENDA_COUNT_RANGE = 1..3
+        /** Up to ten, since the widget's height is the only real limit on an agenda. */
+        val AGENDA_COUNT_RANGE = 1..10
 
         /** An hour out to a week; past that it is not what is coming up. */
         val AGENDA_HOURS_RANGE = 1..168
@@ -150,6 +154,9 @@ data class ClockWidgetConfig(
                     .coerceIn(AGENDA_HOURS_RANGE),
                 agendaRelative = prefs.getBoolean(key("agendaRelative", widgetId), true),
                 showAlarm = prefs.getBoolean(key("alarm", widgetId), false),
+                agendaColors = prefs.getBoolean(key("agendaColors", widgetId), false),
+                agendaHiddenCalendars = prefs.getStringSet(key("agendaHidden", widgetId), null)
+                    .orEmpty().mapNotNull { it.toLongOrNull() }.toSet(),
                 notificationsSizeSp = prefs.getInt(key("notificationsSize", widgetId), DEFAULT_ROW_SIZE_SP),
                 batterySizeSp = prefs.getInt(key("batterySize", widgetId), DEFAULT_BATTERY_SIZE_SP),
                 textColor = prefs.getInt(key("color", widgetId), DEFAULT_COLOR),
@@ -185,6 +192,8 @@ data class ClockWidgetConfig(
                 .putInt(key("agendaHours", widgetId), config.agendaLookaheadHours)
                 .putBoolean(key("agendaRelative", widgetId), config.agendaRelative)
                 .putBoolean(key("alarm", widgetId), config.showAlarm)
+                .putBoolean(key("agendaColors", widgetId), config.agendaColors)
+                .putStringSet(key("agendaHidden", widgetId), config.agendaHiddenCalendars.map { it.toString() }.toSet())
                 .putInt(key("notificationsSize", widgetId), config.notificationsSizeSp)
                 .putInt(key("batterySize", widgetId), config.batterySizeSp)
                 .putInt(key("color", widgetId), config.textColor)
@@ -228,6 +237,8 @@ data class ClockWidgetConfig(
                 .remove(key("agendaCount", widgetId))
                 .remove(key("agendaHours", widgetId))
                 .remove(key("agendaRelative", widgetId))
+                .remove(key("agendaColors", widgetId))
+                .remove(key("agendaHidden", widgetId))
                 .remove(key("agendaOpacity", widgetId))
                 .remove(key("alarm", widgetId))
                 .remove(key("dateGap", widgetId))

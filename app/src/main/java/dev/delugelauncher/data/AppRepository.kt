@@ -174,6 +174,28 @@ class AppRepository(
         } else {
             emptyMap()
         }
+        // The record can trail the device by one write: a freeze run suspends the app first
+        // and records it afterwards, and a process killed in between leaves the pause with no
+        // record. Drawing those rows as free is what lets a tap start an app the system has
+        // suspended, which dead-ends on the "unpause and open" dialog. A listed app the device
+        // really holds frozen is therefore drawn frozen even when the record has not caught up
+        // yet; the method drawn is the one the device's own flags imply (suspended over
+        // hidden over disabled), not necessarily the one the list chose — the lift itself
+        // still runs the planned method inside the freeze manager.
+        val heldNow = FreezeSelection.heldOnDevice(
+            planned = planned,
+            frozen = frozen,
+            held = states.mapValues { (pkg, state) ->
+                FreezeSelection.heldMethod(
+                    installed = state.installed,
+                    suspended = state.suspended,
+                    hidden = state.hidden,
+                    enabled = state.enabled,
+                    parkedByPlatform = FreezeState.isParkedForUse(context, pkg),
+                )
+            }.filterValues { it != null }.mapValues { it.value!! },
+        )
+        val drawn = if (heldNow.isEmpty()) frozen else frozen + heldNow
         return profiles
             .flatMap { user ->
                 val serial = listableSerial(user, mainUser) ?: return@flatMap emptyList()
@@ -220,7 +242,7 @@ class AppRepository(
                             // app is not reliable, and a wrong one showed a frozen app as if it
                             // still had to be frozen.
                             planned = serialKey in planned,
-                            frozen = frozen[serialKey],
+                            frozen = drawn[serialKey],
                         )
                     }
             }
@@ -233,7 +255,7 @@ class AppRepository(
             // own launcher activity corrupts the HOME task, which says nothing about a
             // shortcut, and one we published ourselves is started through LauncherApps like
             // any other.
-            .plus(queryPinnedShortcuts(frozen, planned))
+            .plus(queryPinnedShortcuts(drawn, planned))
             // Belt as well as braces, and after the shortcuts so that it covers them too. The
             // profiles above are read one call at a time, so the lock can be granted between
             // the state this list was asked for and the quiet mode read here — and it is
@@ -243,7 +265,7 @@ class AppRepository(
             .filterNot { privateSpace.conceals(it.key) }
             .distinctBy { it.key }
             // After the dedupe: these are the frozen apps LauncherApps stopped returning.
-            .let { rows -> rows + frozenRows(frozen, rows.mapTo(mutableSetOf()) { it.freezeKey }, freezeRows) }
+            .let { rows -> rows + frozenRows(drawn, rows.mapTo(mutableSetOf()) { it.freezeKey }, freezeRows) }
             // Hiding for the lock takes the row out of LauncherApps too, but it must stay
             // reachable here: it is still installed, still locked, and the only place the
             // owner can get back into it. These are added after the frozen rows so an app
@@ -1386,7 +1408,16 @@ class AppRepository(
         // A shortcut points into its publisher's app, so it is just as unusable while that app
         // is frozen as the app's own row is.
         val enterable = app.kind == EntryKind.APP || app.kind == EntryKind.SHORTCUT
-        if (enterable && app.frozen != null) {
+        // The record can lag the device: a run killed between the suspend command and the
+        // write leaves an app paused with no row saying so, and starting it would dead-end on
+        // the system's own "unpause and open" dialog. The row already carries the device's
+        // answer, so a pause the list heard of late is lifted the same way a frozen one is —
+        // but only for apps on the freeze list. An app the platform or the user paused
+        // outside Deluge is not ours to lift silently (and without access there would be
+        // no path at all), so it keeps the plain launch and the system's own dialog.
+        val pausedEitherWay = enterable &&
+            (app.frozen != null || (app.suspended && app.planned))
+        if (pausedEitherWay) {
             // Lifting the freeze is several shell commands; the tap is answered at once and
             // the app comes forward when they finish. It stays on the freeze list, so the
             // next trigger puts it back.
@@ -1395,11 +1426,9 @@ class AppRepository(
                 withContext(Dispatchers.Main) {
                     when (lifted) {
                         FreezeOutcome.DONE -> launchNow(app, origin)
-                        FreezeOutcome.NO_ACCESS -> Toast.makeText(
-                            context,
-                            context.getString(R.string.freeze_needs_access),
-                            Toast.LENGTH_LONG,
-                        ).show()
+                        // No access to lift it ourselves: fire the intent anyway and let
+                        // the system's own unpause dialog answer, instead of a dead end.
+                        FreezeOutcome.NO_ACCESS -> launchNow(app, origin)
                         else -> Toast.makeText(
                             context,
                             context.getString(R.string.freeze_unfreeze_failed, app.label),

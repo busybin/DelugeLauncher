@@ -92,6 +92,50 @@ class PrivateSpaceExportTest {
     }
 
     @Test
+    fun `a search nickname for a private app is removed, other nicknames survive`() {
+        val raw = """{"$a":"Alpha","$bPrivate":"Secret","$c":"Charlie"}"""
+        assertEquals(
+            """{"$a":"Alpha","$c":"Charlie"}""",
+            stripPrivateSpaceFromExport("search_nicknames_json", raw, strip),
+        )
+    }
+
+    @Test
+    fun `a private token inside a sleep rule is removed, the rule's conditions stay`() {
+        val rules = listOf(
+            SleepRule(id = "s1", name = "Night", tokens = setOf(a, bPrivate)),
+        )
+        val raw = sleepRulesToJson(rules)
+        val stripped = stripPrivateSpaceFromExport("sleep_rules_json", raw, strip) as String
+        val restored = sleepRulesFromJson(stripped).single()
+        assertEquals(setOf(a), restored.tokens)
+        assertEquals("Night", restored.name)
+    }
+
+    @Test
+    fun `a sleep rule left with no main-profile tokens is dropped, not emptied`() {
+        // Empty tokens means "the whole freeze list" for a sleep rule, so a rule stripped
+        // down to nothing must be dropped outright — kept empty it would flip meaning.
+        val raw = sleepRulesToJson(
+            listOf(
+                SleepRule(id = "s1", tokens = setOf(bPrivate)),
+                SleepRule(id = "s2", tokens = setOf(a)),
+            ),
+        )
+        val stripped = stripPrivateSpaceFromExport("sleep_rules_json", raw, strip) as String
+        assertEquals(listOf("s2"), sleepRulesFromJson(stripped).map { it.id })
+    }
+
+    @Test
+    fun `a sleep rule with no tokens at all survives the strip untouched`() {
+        val raw = sleepRulesToJson(listOf(SleepRule(id = "s1", name = "All night")))
+        val stripped = stripPrivateSpaceFromExport("sleep_rules_json", raw, strip) as String
+        val restored = sleepRulesFromJson(stripped).single()
+        assertEquals(emptySet<String>(), restored.tokens)
+        assertEquals("All night", restored.name)
+    }
+
+    @Test
     fun `a map with no private key comes back identical`() {
         val raw = """{"$a":"Alpha","$c":"Charlie"}"""
         assertSame(raw, stripPrivateSpaceFromExport("name_overrides_json", raw, strip))

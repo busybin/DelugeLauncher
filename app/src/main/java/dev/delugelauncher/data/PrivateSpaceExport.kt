@@ -25,13 +25,19 @@ internal const val PREF_HIDDEN_APPS = "hidden_apps"
 internal const val PREF_FREQUENT_EXCLUDED = "frequent_excluded"
 internal const val PREF_NAME_OVERRIDES = "name_overrides_json"
 internal const val PREF_ICON_OVERRIDES = "icon_overrides_json"
+
+/** Other names an app answers to in search (#206), `componentKey -> nickname`. */
+internal const val PREF_SEARCH_NICKNAMES = "search_nicknames_json"
 internal const val PREF_LAUNCH_COUNTS = "launch_counts_json"
 internal const val PREF_QUICK_LAUNCH_LEFT = "quick_launch_left_key"
 internal const val PREF_QUICK_LAUNCH_RIGHT = "quick_launch_right_key"
 internal const val PREF_CORNER_BUTTON_KEY = "corner_button_key"
 internal const val PREF_CORNER_SWIPE_KEY = "corner_swipe_key"
+internal const val PREF_SWIPE_UP_ACTION = "swipe_up_action"
+internal const val PREF_SWIPE_DOWN_ACTION = "swipe_down_action"
 internal const val PREF_LOCKED_APPS = "locked_apps"
 internal const val PREF_APP_TAGS = "app_tags"
+internal const val PREF_SLEEP_RULES = "sleep_rules_json"
 internal const val PREF_OPEN_LIMITS = "open_limits_json"
 internal const val PREF_DAILY_OPENS = "daily_opens_json"
 internal const val PREF_LAST_LAUNCH = "last_launch_json"
@@ -77,15 +83,16 @@ fun stripPrivateSpaceFromExport(name: String, value: Any, stripOtherProfiles: Bo
         PREF_HIDDEN_APPS, PREF_FREQUENT_EXCLUDED, PREF_LOCKED_APPS ->
             (value as? Set<*>)?.let { stripStringSet(it, isPrivate) } ?: value
         PREF_FOLDERS -> (value as? String)?.let { stripFoldersJson(it, isPrivate) } ?: value
-        PREF_FAVORITE_RULES -> (value as? String)?.let { stripRulesJson(it, isPrivate) } ?: value
+        PREF_FAVORITE_RULES, PREF_SLEEP_RULES -> (value as? String)?.let { stripRulesJson(it, isPrivate) } ?: value
         PREF_NAME_OVERRIDES, PREF_ICON_OVERRIDES, PREF_LAUNCH_COUNTS, PREF_APP_TAGS,
-        PREF_OPEN_LIMITS, PREF_DAILY_OPENS, PREF_LAST_LAUNCH ->
+        PREF_OPEN_LIMITS, PREF_DAILY_OPENS, PREF_LAST_LAUNCH, PREF_SEARCH_NICKNAMES ->
             (value as? String)?.let { stripJsonMap(it, isPrivate) } ?: value
         // A bare array of keys, unlike the maps above.
         PREF_LIMIT_FROZEN -> (value as? String)?.let { stripKeyArray(it, isPrivate) } ?: value
         PREF_FREEZE_RUN_LOG, PREF_HANDOVER ->
             (value as? String)?.let { stripJsonArrays(it, isPrivate) } ?: value
-        PREF_QUICK_LAUNCH_LEFT, PREF_QUICK_LAUNCH_RIGHT, PREF_CORNER_BUTTON_KEY, PREF_CORNER_SWIPE_KEY -> {
+        PREF_QUICK_LAUNCH_LEFT, PREF_QUICK_LAUNCH_RIGHT, PREF_CORNER_BUTTON_KEY, PREF_CORNER_SWIPE_KEY,
+        PREF_SWIPE_UP_ACTION, PREF_SWIPE_DOWN_ACTION -> {
             // Not `?.let { ... } ?: value`: that Elvis would mistake the deliberate null this
             // branch can return (drop the slot) for the cast having failed, and hand the
             // private key straight back out.

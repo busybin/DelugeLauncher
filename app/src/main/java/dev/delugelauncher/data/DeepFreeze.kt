@@ -182,6 +182,18 @@ object DeepFreezeJournal {
         targets: Map<String, FreezeTarget>,
         levers: List<DeepFreezeLever>,
         priors: Map<Pair<String, String>, String>,
+        /**
+         * The journal was lost (torn store) while the restrictions it recorded are still
+         * live: a probed "ignore" is then our own doing, not the app's prior, so it is
+         * recorded as "default" — release must never restore our restriction as truth.
+         */
+        ignoreProbedIgnore: Boolean = false,
+        /**
+         * Which rows the loss applies to. A chunked write can be torn part-way: the journal
+         * then still parses, just without the last rows, so an empty journal is not the only
+         * shape this takes. Empty means "the whole journal", which is the old behaviour.
+         */
+        lostJournalKeys: Set<String> = emptySet(),
         /** Only levers actually sent for this row are recorded; a skipped one stays unknown. */
         apply: (String, DeepFreezeLever) -> Boolean = { _, _ -> true },
     ): MutableMap<String, DeepFreezeRecord> {
@@ -192,7 +204,10 @@ object DeepFreezeJournal {
             levers.forEach { lever ->
                 if (!apply(key, lever)) return@forEach
                 val op = lever.op ?: return@forEach
-                ops[op] = ops[op] ?: priors[key to op] ?: "default"
+                val prior = priors[key to op]
+                val lostHere = ignoreProbedIgnore &&
+                    (lostJournalKeys.isEmpty() || key in lostJournalKeys)
+                ops[op] = ops[op] ?: prior?.takeUnless { lostHere && it == "ignore" } ?: "default"
             }
             next[key] = DeepFreezeRecord(
                 packageName = target.packageName,
@@ -237,6 +252,8 @@ class DeepFreeze(
     suspend fun harden(
         targets: Map<String, FreezeTarget>,
         onProgress: ((Int, Int) -> Unit)? = null,
+        ignoreProbedIgnore: Boolean = false,
+        lostJournalKeys: Set<String> = emptySet(),
     ): DeepFreezeResult = withContext(Dispatchers.IO) {
         if (targets.isEmpty()) return@withContext DeepFreezeResult()
         val active = levers()
@@ -281,9 +298,15 @@ class DeepFreeze(
                         noAccess = true,
                     )
                 }
-                journal = DeepFreezeJournal.merge(journal, part, active, priors) { key, lever ->
-                    lever in plan[key].orEmpty()
-                }
+                journal = DeepFreezeJournal.merge(
+                    journal,
+                    part,
+                    active,
+                    priors,
+                    apply = { key, lever -> lever in plan[key].orEmpty() },
+                    ignoreProbedIgnore = ignoreProbedIgnore,
+                    lostJournalKeys = lostJournalKeys,
+                )
                 // Written per chunk: a crash after the commands must not leave restrictions
                 // with no journal to undo them.
                 writeJournal(journal)
@@ -377,7 +400,20 @@ class DeepFreeze(
         }
         if (desired.isNotEmpty()) {
             val targets = desired.mapNotNull { key -> targetOf(key)?.let { key to it } }.toMap()
-            val result = harden(targets, onProgress = onProgress)
+            // A torn store can drop the journal entry while keeping freeze_applied: the
+            // restrictions are then live but unrecorded, and harden's probe would read
+            // our own "ignore" back as the prior. Treat it as default in that case.
+            val lostKeys = if (prefs.recoveredFromDamage) {
+                targets.keys.filter { it !in journal }.toSet()
+            } else {
+                emptySet()
+            }
+            val result = harden(
+                targets,
+                onProgress = onProgress,
+                ignoreProbedIgnore = lostKeys.isNotEmpty(),
+                lostJournalKeys = lostKeys,
+            )
             done += result.done
             if (result.noAccess) failed += targets.size
         }

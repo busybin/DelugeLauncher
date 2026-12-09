@@ -18,6 +18,15 @@ object EntryKeys {
     /** The one search entry. The suffix leaves room for more than one later. */
     const val SEARCH = "search:default"
 
+    /** Swipe up's choices besides an app (#194). Never rows. */
+    const val APP_LIST = "applist:open"
+    const val RECENTS = "recents:system"
+    const val ASSISTANT = "assistant:voice"
+
+    /** Swipe down's usual job, and the stored word for it doing nothing at all (#225). */
+    const val NOTIFICATIONS = "notifications:shade"
+    const val NOTHING = "nothing:off"
+
     /** The one row that locks and unlocks the private space. */
     const val PRIVATE_SPACE = "private:space"
 
@@ -37,7 +46,10 @@ object EntryKeys {
      * filters it out of the pinned list, and the pin confirmation refuses to accept it.
      */
     fun isStorableShortcutId(id: String): Boolean =
-        id.isNotEmpty() && id.length <= MAX_SHORTCUT_ID_LENGTH && id.none { Character.isISOControl(it) }
+        id.isNotEmpty() && id.length <= MAX_SHORTCUT_ID_LENGTH &&
+            id.none { Character.isISOControl(it) } &&
+            // A publisher's id ending in |u<digits> would collide with the profile suffix.
+            !userSuffixPattern.containsMatchIn(id)
 
     /**
      * The main profile's key is byte-for-byte what it was before profiles existed, so every
@@ -80,6 +92,38 @@ object EntryKeys {
      */
     fun userSerial(key: String): Long =
         userSuffixPattern.find(key)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+
+    /** The package and profile an app's key belongs to, or null for any other kind of key. */
+    fun appPackage(key: String): Pair<String, Long>? {
+        if (key.contains(':')) return null
+        val slash = key.indexOf('/')
+        if (slash <= 0) return null
+        return key.substring(0, slash) to userSerial(key)
+    }
+
+    /**
+     * Stored app keys whose activity an update renamed, each to the one that replaced it.
+     *
+     * Only where the stored activity is gone and its package, in the same profile, now has
+     * exactly one: with two there is no telling which one it became. A package that is not in
+     * [current] at all is left alone, since it may only be in a locked space or mid-update.
+     */
+    fun movedActivities(stored: Collection<String>, current: Collection<String>): Map<String, String> {
+        val currentSet = current.toSet()
+        val byPackage = current.groupBy { appPackage(it) }
+        val candidates = stored.asSequence()
+            .filter { it !in currentSet }
+            .mapNotNull { key ->
+                val pkg = appPackage(key) ?: return@mapNotNull null
+                val only = byPackage[pkg]?.singleOrNull() ?: return@mapNotNull null
+                key to only
+            }
+            .toList()
+        // Two old activities becoming one new one is ambiguous: keeping both would silently
+        // discard one name, icon or launch count. Leave the whole package alone for the user.
+        val counts = candidates.groupingBy { it.second }.eachCount()
+        return candidates.filter { counts[it.second] == 1 }.toMap()
+    }
 
     data class ShortcutRef(val packageName: String, val shortcutId: String, val userSerial: Long)
 

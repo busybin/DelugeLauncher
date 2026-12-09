@@ -10,6 +10,9 @@ import android.content.Intent
 import android.provider.AlarmClock
 import android.provider.CalendarContract
 import android.provider.Settings
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
@@ -193,7 +196,7 @@ class ClockWidgetProvider : AppWidgetProvider() {
                     setTextColor(R.id.widget_notifications, config.colorAt(config.notificationsOpacity))
                 }
 
-                // What is coming up. The event rows are a fixed three in the layout rather
+                // What is coming up. The event rows are a fixed ten in the layout rather
                 // than a list, because a RemoteViews cannot be given children it was not
                 // written with — so the unused ones are simply hidden.
                 val events = if (config.showAgenda) {
@@ -202,6 +205,7 @@ class ClockWidgetProvider : AppWidgetProvider() {
                         limit = config.agendaCount,
                         lookaheadHours = config.agendaLookaheadHours,
                         relative = config.agendaRelative,
+                        hiddenCalendars = config.agendaHiddenCalendars,
                     )
                 } else {
                     emptyList()
@@ -225,7 +229,17 @@ class ClockWidgetProvider : AppWidgetProvider() {
                         setViewVisibility(viewId, View.GONE)
                     } else {
                         setViewVisibility(viewId, View.VISIBLE)
-                        setTextViewText(viewId, entry.text)
+                        val color = entry.color
+                        setTextViewText(
+                            viewId,
+                            if (config.agendaColors && color != null) {
+                                SpannableString("\u25CF  " + entry.text).apply {
+                                    setSpan(ForegroundColorSpan(color), 0, 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                                }
+                            } else {
+                                entry.text
+                            },
+                        )
                         setTextViewTextSize(viewId, TypedValue.COMPLEX_UNIT_SP, config.agendaSizeSp.toFloat())
                         setTextColor(viewId, config.colorAt(config.agendaOpacity))
                         setOnClickPendingIntent(
@@ -273,7 +287,11 @@ class ClockWidgetProvider : AppWidgetProvider() {
                 )
             }.getOrNull()
 
-        private val EVENT_ROWS = intArrayOf(R.id.widget_event_1, R.id.widget_event_2, R.id.widget_event_3)
+        private val EVENT_ROWS = intArrayOf(
+            R.id.widget_event_1, R.id.widget_event_2, R.id.widget_event_3, R.id.widget_event_4,
+            R.id.widget_event_5, R.id.widget_event_6, R.id.widget_event_7, R.id.widget_event_8,
+            R.id.widget_event_9, R.id.widget_event_10,
+        )
 
         private fun launchIntentFor(context: Context, pkg: String): Intent? = runCatching {
             context.packageManager.getLaunchIntentForPackage(pkg)

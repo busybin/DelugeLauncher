@@ -77,8 +77,13 @@ fun List<FavoriteRule>.hiddenTokens(context: RuleContext): Set<String> {
     enabled.flatMapTo(mutableSetOf()) { it.tokens }.forEach { token ->
         val rules = enabled.filter { token in it.tokens }
         val matched = rules.filter { it.matches(context) }
+        // Daily opens are counted by package key (see Prefs.incrementLaunchCount), while a
+        // rule token names a component or a folder — ask with the derived package key or
+        // the count is always zero and the limit never fires.
+        val opensKey = EntryKeys.appPackage(token)
+            ?.let { EntryKeys.app(it.first, it.second) } ?: token
         val limited = rules.any {
-            it.dailyLimit > 0 && (context.opens[token] ?: 0) >= it.dailyLimit
+            it.dailyLimit > 0 && (context.opens[opensKey] ?: 0) >= it.dailyLimit
         }
         val anyHide = rules.any { it.action == FavoriteRuleAction.HIDE }
         val anyShow = rules.any { it.action == FavoriteRuleAction.SHOW }

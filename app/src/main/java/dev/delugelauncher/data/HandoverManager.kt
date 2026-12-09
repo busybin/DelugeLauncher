@@ -28,7 +28,12 @@ class HandoverManager(
         freeze.freezeAll(auto = true, skipInUse = false).done
     }
 
-    /** Thaws what the handover froze and clears the state; zero when it was not active. */
+    /**
+     * Thaws what the handover froze; zero when it was not active.
+     *
+     * The state stays active while any lift failed, so a later exit retries exactly those apps
+     * instead of leaving an unrecorded freeze behind.
+     */
     suspend fun exit(): Int = gate.withLock {
         val state = prefs.handoverNow()
         if (!state.active) return@withLock 0
@@ -41,10 +46,11 @@ class HandoverManager(
         // asleep, one the handover froze comes back. A permanent row is no exception here —
         // a handover is one of the two lifts allowed to touch it.
         var lifted = 0
+        var failed = 0
         for (key in exit.thaw) {
-            if (freeze.unfreezeKey(key) == FreezeOutcome.DONE) lifted++
+            if (freeze.unfreezeKey(key) == FreezeOutcome.DONE) lifted++ else failed++
         }
-        prefs.setHandover(HandoverState())
+        if (failed == 0) prefs.setHandover(HandoverState())
         lifted
     }
 

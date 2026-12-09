@@ -45,6 +45,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -60,6 +61,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -332,6 +334,10 @@ internal fun WidgetPage(
     val context = LocalContext.current
     val resources = LocalResources.current
     val app = context.applicationContext as DelugeApp
+    // Every page — including the dead and locked ones — registers with the edge strip so a
+    // tap that lands on both reaches this widget instead of opening the app list.
+    val placedKey = remember { Any() }
+    DisposableEffect(placedKey) { onDispose { app.hostedWidgets.remove(placedKey) } }
     val appWidgetManager = remember { AppWidgetManager.getInstance(context) }
     // Re-read on every package event, not just when the id changes: a frozen provider reads
     // null and draws the dead page, and only a fresh read brings it back on unfreeze. The
@@ -434,12 +440,21 @@ internal fun WidgetPage(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(8.dp)
+                .onGloballyPositioned {
+                    app.hostedWidgets.placeTap(placedKey, it) { at ->
+                        if (frozen) lift(open = false) else onPressAndHold(at.x, at.y)
+                    }
+                }
                 .pointerInput(widgetId, frozen) {
                     detectTapGestures(
                         onTap = { offset ->
                             if (frozen) lift(open = false) else onPressAndHold(offset.x, offset.y)
                         },
-                        onLongPress = { offset -> onPressAndHold(offset.x, offset.y) },
+                        onLongPress = { offset ->
+                            if (!app.hostedWidgets.recentlyDelivered(placedKey)) {
+                                onPressAndHold(offset.x, offset.y)
+                            }
+                        },
                     )
                 },
             color = Color.Black.copy(alpha = 0.25f),
@@ -467,10 +482,17 @@ internal fun WidgetPage(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(8.dp)
+                .onGloballyPositioned {
+                    app.hostedWidgets.placeTap(placedKey, it) { lift(open = true) }
+                }
                 .pointerInput(widgetId, providerLocked) {
                     detectTapGestures(
                         onTap = { lift(open = true) },
-                        onLongPress = { offset -> onPressAndHold(offset.x, offset.y) },
+                        onLongPress = { offset ->
+                            if (!app.hostedWidgets.recentlyDelivered(placedKey)) {
+                                onPressAndHold(offset.x, offset.y)
+                            }
+                        },
                     )
                 },
             color = Color.Black.copy(alpha = 0.25f),
@@ -506,7 +528,14 @@ internal fun WidgetPage(
             .pointerInput(widgetId, frozen) {
                 detectTapGestures(
                     onTap = { if (frozen) lift(open = true) },
-                    onLongPress = { at -> onPressAndHold(at.x, at.y) },
+                    // The strip can hand this widget a tap by synthesising DOWN/UP. The raw
+                    // events may have left this detector without an UP, so its hold timer can
+                    // fire afterwards; that is a tap, not a request for the edit menu.
+                    onLongPress = { at ->
+                        if (!app.hostedWidgets.recentlyDelivered(placedKey)) {
+                            onPressAndHold(at.x, at.y)
+                        }
+                    },
                 )
             },
     ) {
@@ -514,6 +543,7 @@ internal fun WidgetPage(
         AndroidView(
             modifier = Modifier
                 .fillMaxSize()
+                .onGloballyPositioned { app.hostedWidgets.place(placedKey, it) { containerRef[0] } }
                 .onSizeChanged { size ->
                     slotSizeDp = with(density) { size.width.toDp().value.toInt() to size.height.toDp().value.toInt() }
                 }

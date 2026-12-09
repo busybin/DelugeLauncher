@@ -29,8 +29,68 @@ import java.util.concurrent.TimeUnit
  */
 object ClockWidgetAgenda {
 
-    /** Title and when, already in the form the widget draws. */
-    data class Entry(val text: String)
+    /**
+     * A calendar color as drawn. Providers disagree on the alpha byte: some store RGB only
+     * (alpha 0), some carry a real alpha. Fill alpha in only when it is missing entirely —
+     * `or 0xFF000000` unconditionally would also overwrite a deliberate translucent color.
+     * A raw 0 maps to opaque black here; callers with a nullable color treat 0 as "no
+     * color" before calling (see the events read), while the source picker's swatch has
+     * no null to show and takes the black.
+     */
+    internal fun displayColor(raw: Int): Int =
+        if ((raw ushr 24) == 0) raw or 0xFF000000.toInt() else raw
+
+    /** Title and when, already in the form the widget draws, and its calendar's color. */
+    data class Entry(val text: String, val color: Int? = null)
+
+    /** One of the phone's calendars, for choosing which the widget shows. */
+    data class Source(val id: Long, val name: String, val account: String, val color: Int)
+
+    /** Calendars the system still shows, or null when that cannot be read. */
+    private fun visibleCalendarIds(context: Context): Set<Long>? = runCatching {
+        context.contentResolver.query(
+            CalendarContract.Calendars.CONTENT_URI,
+            arrayOf(CalendarContract.Calendars._ID),
+            "${CalendarContract.Calendars.VISIBLE} = 1",
+            null,
+            null,
+        )?.use { cursor ->
+            buildSet {
+                while (cursor.moveToNext()) add(cursor.getLong(0))
+            }
+        }
+    }.getOrNull()
+
+    /** Every calendar the phone shows, by account and then name. */
+    fun calendars(context: Context): List<Source> {
+        if (!hasCalendarPermission(context)) return emptyList()
+        val projection = arrayOf(
+            CalendarContract.Calendars._ID,
+            CalendarContract.Calendars.CALENDAR_DISPLAY_NAME,
+            CalendarContract.Calendars.ACCOUNT_NAME,
+            CalendarContract.Calendars.CALENDAR_COLOR,
+        )
+        return runCatching {
+            context.contentResolver.query(
+                CalendarContract.Calendars.CONTENT_URI,
+                projection,
+                "${CalendarContract.Calendars.VISIBLE} = 1",
+                null,
+                null,
+            )?.use { cursor ->
+                val out = mutableListOf<Source>()
+                while (cursor.moveToNext()) {
+                    out += Source(
+                        id = cursor.getLong(0),
+                        name = cursor.getString(1).orEmpty(),
+                        account = cursor.getString(2).orEmpty(),
+                        color = displayColor(cursor.getInt(3)),
+                    )
+                }
+                out.sortedWith(compareBy({ it.account.lowercase() }, { it.name.lowercase() }))
+            }.orEmpty()
+        }.getOrDefault(emptyList())
+    }
 
     fun hasCalendarPermission(context: Context): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) ==
@@ -48,8 +108,12 @@ object ClockWidgetAgenda {
         limit: Int,
         lookaheadHours: Int,
         relative: Boolean,
+        hiddenCalendars: Set<Long> = emptySet(),
     ): List<Entry> {
         if (!hasCalendarPermission(context)) return emptyList()
+        // The picker can only turn off calendars it can see. One hidden at the system level
+        // would otherwise keep appearing here with no way to switch it off.
+        val visible = visibleCalendarIds(context)
         val now = System.currentTimeMillis()
         val until = now + TimeUnit.HOURS.toMillis(lookaheadHours.toLong())
         val uri = CalendarContract.Instances.CONTENT_URI.buildUpon()
@@ -60,6 +124,8 @@ object ClockWidgetAgenda {
             CalendarContract.Instances.TITLE,
             CalendarContract.Instances.BEGIN,
             CalendarContract.Instances.ALL_DAY,
+            CalendarContract.Instances.DISPLAY_COLOR,
+            CalendarContract.Instances.CALENDAR_ID,
         )
         return runCatching {
             context.contentResolver.query(
@@ -72,11 +138,17 @@ object ClockWidgetAgenda {
             )?.use { cursor ->
                 val out = mutableListOf<Entry>()
                 while (cursor.moveToNext() && out.size < limit) {
+                    val calendarId = cursor.getLong(4)
+                    if (calendarId in hiddenCalendars || visible?.contains(calendarId) == false) continue
                     val title = cursor.getString(0)?.trim().orEmpty()
                         .ifEmpty { context.getString(R.string.widget_clock_event_untitled) }
                     val begin = cursor.getLong(1)
                     val allDay = cursor.getInt(2) == 1
-                    out += Entry(describe(context, title, begin, allDay, relative, now))
+                    // NULL and the literal 0 are the same "no color" from broken providers;
+                    // both mean no colored bullet rather than a black one.
+                    val rawColor = cursor.getInt(3)
+                    val color = if (cursor.isNull(3) || rawColor == 0) null else displayColor(rawColor)
+                    out += Entry(describe(context, title, begin, allDay, relative, now), color)
                 }
                 out
             }.orEmpty()

@@ -324,6 +324,15 @@ private val NEVER_EXPORT = setOf(
     // list itself has its own export that carries what a new phone needs.
     "freeze_labels",
     "freeze_components",
+    // The undo journal for a hardened (deep) freeze is this install's recovery state, keyed
+    // by freeze target — other profiles' rows included. It is not a setting and must not
+    // travel; importing it elsewhere would claim an undo this phone never owed.
+    "deep_freeze_journal",
+    // Read only by the one-time freeze_applied migration above; a legacy store may still
+    // carry it, as a set of freeze keys from either profile.
+    "freeze_lifted",
+    // The last text typed into freeze search. Ephemeral UI state, not a preference.
+    "freeze_query",
     // A running focus session is about this phone's screen; importing it elsewhere would
     // lock a different phone behind an app it may not even have.
     "focus_json",
@@ -343,6 +352,16 @@ private val NEVER_EXPORT = setOf(
     // the token would hand the receiving phone's freeze list to whoever read the old file.
     "external_control_enabled",
     "external_control_token",
+    // The network sets are bare package names with no profile suffix to strip by, and
+    // applied/pending/unknown are this device's sync readback — caches, never the truth,
+    // with the same "restoring invents state" problem as freeze_applied. Blocked and
+    // unrestricted are settings, but a private-only package named bare in a backup still
+    // outs that app, so all five stay home; re-block on the new phone.
+    "network_blocked",
+    "network_applied",
+    "network_pending",
+    "network_unknown",
+    "network_unrestricted",
 )
 
 /** [json] to write out, and whether anything belonging to the private space was left out of it. */
@@ -372,6 +391,7 @@ class Prefs(private val context: Context) {
         val FAVORITE_RULES = stringPreferencesKey(PREF_FAVORITE_RULES)
         val NAME_OVERRIDES = stringPreferencesKey(PREF_NAME_OVERRIDES)
         val ICON_OVERRIDES = stringPreferencesKey(PREF_ICON_OVERRIDES)
+        val SEARCH_NICKNAMES = stringPreferencesKey(PREF_SEARCH_NICKNAMES)
         val ICON_SIZE_DP = intPreferencesKey("icon_size_dp")
         val LABEL_SIZE_SP = intPreferencesKey("label_size_sp")
         val ITEM_SPACING_DP = intPreferencesKey("item_spacing_dp")
@@ -394,6 +414,7 @@ class Prefs(private val context: Context) {
         val THEMED_ICONS = booleanPreferencesKey("themed_icons")
         val ICON_SHAPE = stringPreferencesKey("icon_shape")
         val HIDE_STATUS_BAR = booleanPreferencesKey("hide_status_bar")
+        val HIDE_NAV_BAR = booleanPreferencesKey("hide_nav_bar")
         val HIDE_STATUS_BAR_APPLIST = booleanPreferencesKey("hide_status_bar_applist")
         val DIM_WALLPAPER_ALPHA = floatPreferencesKey("dim_wallpaper_alpha")
         val HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
@@ -433,6 +454,8 @@ class Prefs(private val context: Context) {
         val WIDGET_SIDE_PADDING_DP = intPreferencesKey("widget_side_padding_dp")
         val WIDGET_OFFSET_X_DP = intPreferencesKey("widget_offset_x_dp")
         val SWIPE_UP_OPENS_LIST = booleanPreferencesKey("swipe_up_opens_list")
+        val SWIPE_UP_ACTION = stringPreferencesKey(PREF_SWIPE_UP_ACTION)
+        val SWIPE_DOWN_ACTION = stringPreferencesKey(PREF_SWIPE_DOWN_ACTION)
         val APPLIST_SEARCH_ENABLED = booleanPreferencesKey("applist_search_enabled")
         val APPLIST_SEARCH_BOTTOM = booleanPreferencesKey("applist_search_bottom")
         val APPLIST_SEARCH_HIDDEN = booleanPreferencesKey("applist_search_hidden")
@@ -468,14 +491,14 @@ class Prefs(private val context: Context) {
         val NOTIFICATION_COLOR = intPreferencesKey("notification_color")
         val NOTIFICATION_PANEL = booleanPreferencesKey("notification_panel")
         val DAILY_OPENS_DAY = stringPreferencesKey("daily_opens_day")
-        val DAILY_OPENS = stringPreferencesKey("daily_opens_json")
-        val SLEEP_RULES = stringPreferencesKey("sleep_rules_json")
-        val OPEN_LIMITS = stringPreferencesKey("open_limits_json")
-        val LAST_LAUNCH = stringPreferencesKey("last_launch_json")
+        val DAILY_OPENS = stringPreferencesKey(PREF_DAILY_OPENS)
+        val SLEEP_RULES = stringPreferencesKey(PREF_SLEEP_RULES)
+        val OPEN_LIMITS = stringPreferencesKey(PREF_OPEN_LIMITS)
+        val LAST_LAUNCH = stringPreferencesKey(PREF_LAST_LAUNCH)
         val LIMIT_FROZEN_DAY = stringPreferencesKey("limit_frozen_day")
-        val LIMIT_FROZEN = stringPreferencesKey("limit_frozen_json")
-        val FREEZE_RUN_LOG = stringPreferencesKey("freeze_run_log_json")
-        val HANDOVER = stringPreferencesKey("handover_json")
+        val LIMIT_FROZEN = stringPreferencesKey(PREF_LIMIT_FROZEN)
+        val FREEZE_RUN_LOG = stringPreferencesKey(PREF_FREEZE_RUN_LOG)
+        val HANDOVER = stringPreferencesKey(PREF_HANDOVER)
         val HANDOVER_LOCKED = stringSetPreferencesKey("handover_locked")
         val FOCUS = stringPreferencesKey("focus_json")
         // Retired: read only to migrate an install or backup that only has the old switch.
@@ -499,6 +522,7 @@ class Prefs(private val context: Context) {
         val APP_TAGS = stringPreferencesKey(PREF_APP_TAGS)
         val SECTION_TOP_PERCENT = intPreferencesKey("section_top_percent")
         val CLOSE_FOLDER_ON_LAUNCH = booleanPreferencesKey("close_folder_on_launch")
+        val ONE_FOLDER_OPEN = booleanPreferencesKey("one_folder_open")
         val SHOW_SETTINGS_ROW = booleanPreferencesKey("show_settings_row")
         val APPLIST_FOLDERS = booleanPreferencesKey("applist_folders")
         val APPLIST_FOLDERS_AT_TOP = booleanPreferencesKey("applist_folders_at_top")
@@ -628,13 +652,15 @@ class Prefs(private val context: Context) {
             // "as-is" may still hold another profile's keys, so the backup must say it omitted.
             if (value == rawValue && value is String && stripOtherProfiles &&
                 (key.name == PREF_FOLDERS || key.name == PREF_FAVORITE_RULES ||
+                    key.name == PREF_SLEEP_RULES ||
                     key.name == PREF_NAME_OVERRIDES ||
                     key.name == PREF_ICON_OVERRIDES || key.name == PREF_LAUNCH_COUNTS ||
-                    key.name == PREF_APP_TAGS) &&
-                ((value.startsWith("{") && runCatching {
-                    JSONObject(value)
-                }.isFailure) || (value.startsWith("[") && runCatching {
-                    JSONArray(value)
+                    key.name == PREF_APP_TAGS || key.name == PREF_SEARCH_NICKNAMES ||
+                    key.name == PREF_OPEN_LIMITS) &&
+                ((value.trimStart().startsWith("{") && runCatching {
+                    JSONObject(value.trimStart())
+                }.isFailure) || (value.trimStart().startsWith("[") && runCatching {
+                    JSONArray(value.trimStart())
                 }.isFailure))
             ) {
                 omittedPrivateSpace = true
@@ -935,6 +961,18 @@ class Prefs(private val context: Context) {
         }
     }
 
+    /**
+     * Drops one package from all three readback buckets in the same edit, so a sync
+     * writing in between cannot resurrect it from a snapshot taken before the removal.
+     */
+    suspend fun clearNetworkAppState(packageName: String) {
+        context.dataStore.edit { pref ->
+            pref[Keys.NETWORK_APPLIED] = (pref[Keys.NETWORK_APPLIED] ?: emptySet()) - packageName
+            pref[Keys.NETWORK_PENDING] = (pref[Keys.NETWORK_PENDING] ?: emptySet()) - packageName
+            pref[Keys.NETWORK_UNKNOWN] = (pref[Keys.NETWORK_UNKNOWN] ?: emptySet()) - packageName
+        }
+    }
+
     val networkBlockNewApps: Flow<Boolean> =
         data.map { it[Keys.NETWORK_BLOCK_NEW_APPS] ?: false }.distinctUntilChanged()
 
@@ -1187,6 +1225,10 @@ class Prefs(private val context: Context) {
     val iconOverrides: Flow<Map<String, String>> =
         data.map { pref -> jsonToMap(pref[Keys.ICON_OVERRIDES]) }.distinctUntilChanged()
 
+    /** Names search finds an app by, besides the name it shows (#206). */
+    val searchNicknames: Flow<Map<String, String>> =
+        data.map { pref -> jsonToMap(pref[Keys.SEARCH_NICKNAMES]) }.distinctUntilChanged()
+
     val iconSizeDp: Flow<Int> = data.map { it[Keys.ICON_SIZE_DP] ?: 56 }.distinctUntilChanged()
 
     val labelSizeSp: Flow<Int> = data.map { it[Keys.LABEL_SIZE_SP] ?: 16 }.distinctUntilChanged()
@@ -1275,6 +1317,9 @@ class Prefs(private val context: Context) {
     }.distinctUntilChanged()
 
     val hideStatusBar: Flow<Boolean> = data.map { it[Keys.HIDE_STATUS_BAR] ?: false }.distinctUntilChanged()
+
+    /** The navigation bar or gesture handle, hidden until swiped back in. */
+    val hideNavBar: Flow<Boolean> = data.map { it[Keys.HIDE_NAV_BAR] ?: false }.distinctUntilChanged()
 
     /**
      * The same choice for the app list, which used to follow the home screen's.
@@ -1533,6 +1578,22 @@ class Prefs(private val context: Context) {
     /** Opening the app list by swiping up from the home screen. */
     val swipeUpOpensList: Flow<Boolean> =
         data.map { it[Keys.SWIPE_UP_OPENS_LIST] ?: false }.distinctUntilChanged()
+
+    /**
+     * What pushing up past the end of the home screen does (#194): the app list, recent apps,
+     * the assistant, or an app by its key. Null for nothing. The app list is kept in the
+     * switch it always was, so a stored choice from before this means the same thing it did.
+     */
+    val swipeUpAction: Flow<String?> = data.map { pref ->
+        swipeUpFrom(pref[Keys.SWIPE_UP_ACTION], pref[Keys.SWIPE_UP_OPENS_LIST] == true)
+    }.distinctUntilChanged()
+
+    /**
+     * What pulling down on the home screen does (#225): the notifications unless told
+     * otherwise, or null for nothing.
+     */
+    val swipeDownAction: Flow<String?> =
+        data.map { pref -> swipeDownFrom(pref[Keys.SWIPE_DOWN_ACTION]) }.distinctUntilChanged()
 
     val appListSearchEnabled: Flow<Boolean> =
         data.map { it[Keys.APPLIST_SEARCH_ENABLED] ?: false }.distinctUntilChanged()
@@ -1954,6 +2015,10 @@ class Prefs(private val context: Context) {
 
     val closeFolderOnLaunch: Flow<Boolean> =
         data.map { it[Keys.CLOSE_FOLDER_ON_LAUNCH] ?: false }.distinctUntilChanged()
+
+    /** Opening a folder on the home screen closes the others there. */
+    val oneFolderOpen: Flow<Boolean> =
+        data.map { it[Keys.ONE_FOLDER_OPEN] ?: false }.distinctUntilChanged()
 
     /**
      * Reads [key], falling back to the shared alignment and then to the old right-handed
@@ -2413,7 +2478,120 @@ class Prefs(private val context: Context) {
         }
     }
 
-    /** Creates the folder if [id] is new, otherwise replaces it. */
+    /**
+     * Moves what is stored under an app's old activity onto the one an update replaced it with,
+     * so the favorite, its place in a folder, its name and its icon follow the app. [current] is
+     * every app key the launcher can see right now. Where the new key already has a name or icon
+     * of its own, that one is kept.
+     */
+    suspend fun followMovedActivities(current: Collection<String>) {
+        context.dataStore.edit { pref ->
+            val favorites = readFavorites(pref)
+            val foldersRaw = pref[Keys.FOLDERS]
+            val foldersOk = jsonArrayOk(foldersRaw)
+            val folders = if (foldersOk) foldersFromJson(foldersRaw) else emptyList()
+            val namesRaw = pref[Keys.NAME_OVERRIDES]
+            val namesOk = jsonObjectOk(namesRaw)
+            val names = if (namesOk) jsonToMap(namesRaw) else emptyMap()
+            val iconsRaw = pref[Keys.ICON_OVERRIDES]
+            val iconsOk = jsonObjectOk(iconsRaw)
+            val icons = if (iconsOk) jsonToMap(iconsRaw) else emptyMap()
+            val hidden = pref[Keys.HIDDEN_APPS] ?: emptySet()
+            val countsRaw = pref[Keys.LAUNCH_COUNTS]
+            val countsOk = jsonObjectOk(countsRaw)
+            val counts = if (countsOk) jsonToMap(countsRaw) else emptyMap()
+            val rulesRaw = pref[Keys.FAVORITE_RULES]
+            val rulesOk = jsonArrayOk(rulesRaw)
+            val rules = if (rulesOk) favoriteRulesFromJson(rulesRaw) else emptyList()
+            val tagsRaw = pref[Keys.APP_TAGS]
+            val tagsOk = jsonObjectOk(tagsRaw)
+            val tags = if (tagsOk) {
+                runCatching { JSONObject(tagsRaw ?: "{}") }.getOrDefault(JSONObject())
+            } else {
+                JSONObject()
+            }
+            val frequentExcluded = pref[Keys.FREQUENT_EXCLUDED] ?: emptySet()
+            val limitsRaw = pref[Keys.OPEN_LIMITS]
+            val limitsOk = jsonObjectOk(limitsRaw)
+            val dailyLimits = if (limitsOk) jsonToMap(limitsRaw) else emptyMap()
+            val nicknamesRaw = pref[Keys.SEARCH_NICKNAMES]
+            val nicknamesOk = jsonObjectOk(nicknamesRaw)
+            val nicknames = if (nicknamesOk) jsonToMap(nicknamesRaw) else emptyMap()
+            val sleepRaw = pref[Keys.SLEEP_RULES]
+            val sleepOk = jsonArrayOk(sleepRaw)
+            val sleepRules = if (sleepOk) sleepRulesFromJson(sleepRaw) else emptyList()
+            // A reader-filtered list is only rewritten when nothing was filtered out:
+            // foldersFromJson/favoriteRulesFromJson/sleepRulesFromJson drop entries they
+            // cannot read, and an unrelated rename must not delete those rows for good.
+            fun rawArrayCount(raw: String?, ok: Boolean): Int =
+                if (ok && !raw.isNullOrBlank()) {
+                    runCatching { JSONArray(raw).length() }.getOrDefault(-1)
+                } else {
+                    0
+                }
+            val foldersRawCount = rawArrayCount(foldersRaw, foldersOk)
+            val rulesRawCount = rawArrayCount(rulesRaw, rulesOk)
+            val sleepRawCount = rawArrayCount(sleepRaw, sleepOk)
+            val slots = listOf(
+                Keys.CORNER_BUTTON_KEY,
+                Keys.CORNER_SWIPE_KEY,
+                Keys.QUICK_LAUNCH_LEFT,
+                Keys.QUICK_LAUNCH_RIGHT,
+                Keys.SWIPE_UP_ACTION,
+                Keys.SWIPE_DOWN_ACTION,
+            )
+            val stored = favorites + folders.flatMap { it.apps } + names.keys + icons.keys + hidden +
+                counts.keys + rules.flatMap { it.tokens } + tags.keys().asSequence().toList() + frequentExcluded +
+                dailyLimits.keys + nicknames.keys + sleepRules.flatMap { it.tokens } +
+                slots.mapNotNull { pref[it] }
+            val moves = EntryKeys.movedActivities(stored.toSet(), current)
+            if (moves.isEmpty()) return@edit
+            fun moved(key: String) = moves[key] ?: key
+
+            pref.writeFavorites(favorites.map(::moved).distinct())
+            fun <V> MutableMap<String, V>.follow() = moves.forEach { (old, new) ->
+                remove(old)?.let { if (new !in this) this[new] = it }
+            }
+            if (foldersOk && foldersRawCount == folders.size) {
+                pref[Keys.FOLDERS] = foldersToJson(folders.map {
+                    it.copy(apps = it.apps.map(::moved).distinct())
+                })
+            }
+            if (namesOk) pref[Keys.NAME_OVERRIDES] = mapToJson(names.toMutableMap().apply { follow() })
+            if (iconsOk) pref[Keys.ICON_OVERRIDES] = mapToJson(icons.toMutableMap().apply { follow() })
+            pref[Keys.HIDDEN_APPS] = hidden.map(::moved).toSet()
+            if (countsOk) pref[Keys.LAUNCH_COUNTS] = mapToJson(counts.toMutableMap().apply { follow() })
+            if (rulesOk && rulesRawCount == rules.size) {
+                pref[Keys.FAVORITE_RULES] = favoriteRulesToJson(
+                    rules.map { it.copy(tokens = it.tokens.map(::moved).toSet()) },
+                )
+            }
+            if (tagsOk) {
+                // Entries already at their final key keep their value; a moved entry only
+                // fills a gap, in line with the keep-new rule the maps above follow.
+                val movedTags = JSONObject()
+                val tagKeys = tags.keys().asSequence().toList()
+                tagKeys.filter { moved(it) == it }.forEach { movedTags.put(it, tags.opt(it)) }
+                tagKeys.filter { moved(it) != it }.forEach { key ->
+                    val target = moved(key)
+                    if (!movedTags.has(target)) movedTags.put(target, tags.opt(key))
+                }
+                pref[Keys.APP_TAGS] = movedTags.toString()
+            }
+            pref[Keys.FREQUENT_EXCLUDED] = frequentExcluded.map(::moved).toSet()
+            if (limitsOk) pref[Keys.OPEN_LIMITS] = mapToJson(dailyLimits.toMutableMap().apply { follow() })
+            if (nicknamesOk) {
+                pref[Keys.SEARCH_NICKNAMES] = mapToJson(nicknames.toMutableMap().apply { follow() })
+            }
+            if (sleepOk && sleepRawCount == sleepRules.size) {
+                pref[Keys.SLEEP_RULES] = sleepRulesToJson(
+                    sleepRules.map { it.copy(tokens = it.tokens.map(::moved).toSet()) },
+                )
+            }
+            slots.forEach { slot -> pref[slot]?.let { pref[slot] = moved(it) } }
+        }
+    }
+
     /** Changes one folder in place, leaving the rest of the list as it was. */
     private suspend fun updateFolder(folderId: String, change: (Folder) -> Folder) {
         context.dataStore.edit { pref ->
@@ -2510,6 +2688,18 @@ class Prefs(private val context: Context) {
         }
     }
 
+    /**
+     * Other names search finds this app by, besides the one it shows (#206). Removing the
+     * nickname leaves the display name as the only way in, which is where the app starts.
+     */
+    suspend fun setSearchNickname(componentKey: String, nickname: String?) {
+        context.dataStore.edit { pref ->
+            val map = jsonToMap(pref[Keys.SEARCH_NICKNAMES]).toMutableMap()
+            if (nickname.isNullOrBlank()) map.remove(componentKey) else map[componentKey] = nickname.trim()
+            pref[Keys.SEARCH_NICKNAMES] = mapToJson(map)
+        }
+    }
+
     suspend fun setIconOverride(componentKey: String, uri: String?) {
         context.dataStore.edit { pref ->
             val map = jsonToMap(pref[Keys.ICON_OVERRIDES]).toMutableMap()
@@ -2594,6 +2784,10 @@ class Prefs(private val context: Context) {
 
     suspend fun setHideStatusBarAppList(v: Boolean) {
         context.dataStore.edit { it[Keys.HIDE_STATUS_BAR_APPLIST] = v }
+    }
+
+    suspend fun setHideNavBar(v: Boolean) {
+        context.dataStore.edit { it[Keys.HIDE_NAV_BAR] = v }
     }
 
     suspend fun setHideStatusBar(v: Boolean) {
@@ -2816,8 +3010,27 @@ class Prefs(private val context: Context) {
         context.dataStore.edit { it[Keys.WIDGET_OFFSET_X_DP] = v.coerceIn(-200, 200) }
     }
 
-    suspend fun setSwipeUpOpensList(v: Boolean) {
-        context.dataStore.edit { it[Keys.SWIPE_UP_OPENS_LIST] = v }
+    /**
+     * Stores what swiping up does. The app list keeps using the old switch so a build that
+     * only knows that switch still reads the same answer; "nothing" and an app are new keys.
+     */
+    suspend fun setSwipeUpAction(key: String?) {
+        context.dataStore.edit { pref ->
+            pref[Keys.SWIPE_UP_OPENS_LIST] = key == EntryKeys.APP_LIST
+            if (key == null || key == EntryKeys.APP_LIST) pref.remove(Keys.SWIPE_UP_ACTION)
+            else pref[Keys.SWIPE_UP_ACTION] = key
+        }
+    }
+
+    /** [EntryKeys.NOTHING] is the stored word for a swipe that does nothing. */
+    suspend fun setSwipeDownAction(key: String?) {
+        context.dataStore.edit { pref ->
+            when (key) {
+                EntryKeys.NOTIFICATIONS -> pref.remove(Keys.SWIPE_DOWN_ACTION)
+                null -> pref[Keys.SWIPE_DOWN_ACTION] = EntryKeys.NOTHING
+                else -> pref[Keys.SWIPE_DOWN_ACTION] = key
+            }
+        }
     }
 
     suspend fun setAppListSearchEnabled(v: Boolean) {
@@ -2853,12 +3066,17 @@ class Prefs(private val context: Context) {
                 pref[Keys.DAILY_OPENS_DAY] = today
                 mutableMapOf()
             }
-            daily[componentKey] = ((daily[componentKey]?.toIntOrNull() ?: 0) + 1).toString()
+            // Daily limits are keyed by app, not by whichever activity happened to open.
+            // Both readers — the limit and the favorites rule — ask with the package key.
+            val appKey = EntryKeys.appPackage(componentKey)
+                ?.let { EntryKeys.app(it.first, it.second) }
+                ?: componentKey
+            daily[appKey] = ((daily[appKey]?.toIntOrNull() ?: 0) + 1).toString()
             pref[Keys.DAILY_OPENS] = mapToJson(daily)
             // When it was last opened, for the unused filter. The same write again: a
             // timestamp that lags its count would report an app as unused right after a tap.
             val launches = jsonToMap(pref[Keys.LAST_LAUNCH]).toMutableMap()
-            launches[componentKey] = System.currentTimeMillis().toString()
+            launches[appKey] = System.currentTimeMillis().toString()
             if (launches.size > MAX_LAST_LAUNCH_KEYS) {
                 val keep = launches.entries
                     .sortedByDescending { it.value.toLongOrNull() ?: 0L }
@@ -3337,6 +3555,10 @@ class Prefs(private val context: Context) {
         context.dataStore.edit { it[Keys.CLOSE_FOLDER_ON_LAUNCH] = v }
     }
 
+    suspend fun setOneFolderOpen(v: Boolean) {
+        context.dataStore.edit { it[Keys.ONE_FOLDER_OPEN] = v }
+    }
+
     suspend fun setAlignment(v: HomeAlignment) {
         context.dataStore.edit {
             it[Keys.ALIGNMENT] = v.name
@@ -3411,12 +3633,24 @@ class Prefs(private val context: Context) {
     private fun keysToJson(keys: Set<String>): String =
         JSONArray().apply { keys.sorted().forEach { put(it) } }.toString()
 
+    /** A migration must never overwrite a stored value it could not parse. */
+    private fun jsonArrayOk(raw: String?): Boolean =
+        raw.isNullOrBlank() || runCatching { JSONArray(raw); true }.getOrDefault(false)
+
+    private fun jsonObjectOk(raw: String?): Boolean =
+        raw.isNullOrBlank() || runCatching { JSONObject(raw); true }.getOrDefault(false)
+
     private fun jsonToMap(json: String?): Map<String, String> {
         if (json.isNullOrBlank()) return emptyMap()
         return try {
             val obj = JSONObject(json)
             val map = mutableMapOf<String, String>()
-            obj.keys().forEach { k -> map[k] = obj.getString(k) }
+            // Per-entry tolerance: one hand-edited non-string value (a backup with
+            // {"a":123}) must not blank the whole map — the next setter would then
+            // rewrite storage from empty and destroy every other entry for good.
+            obj.keys().forEach { k ->
+                (obj.opt(k) as? String)?.let { map[k] = it }
+            }
             map
         } catch (e: Exception) {
             emptyMap()
@@ -3491,7 +3725,21 @@ internal fun parseImport(text: String): ImportParse? {
                 }
                 // Modes, not settings: a hand-edited backup must not smuggle back what export
                 // refuses to carry (screenshot_mode and friends).
-                if (name in NEVER_EXPORT) return@forEach
+                if (name in NEVER_EXPORT) {
+                    // Blocked/unrestricted are settings a person made, not device facts: a
+                    // backup from before they stopped travelling loses them on a new phone,
+                    // and the partial-import notice should say something was left behind.
+                    // The device-fact keys above stay uncounted, as they always have.
+                    if (name == "network_blocked" || name == "network_unrestricted") dropped++
+                    return@forEach
+                }
+                // A known key with the wrong declared type would be written under a same-named
+                // Key of the real type and crash the next read. Skip that entry and count it.
+                val expected = IMPORT_TYPES[name]
+                if (expected != null && entry.optString("type") != expected) {
+                    dropped++
+                    return@forEach
+                }
                 // Pair(...) rather than `to`: DataStore has an infix `to` of its own on Key.
                 val pair: Pair<Preferences.Key<*>, Any>? = runCatching {
                     when (entry.getString("type")) {
@@ -3547,3 +3795,41 @@ internal fun parseImport(text: String): ImportParse? {
         ImportParse(entries, language, languagePresent, dropped)
     }.getOrNull()
 }
+
+/**
+ * What a stored swipe-down key means (#225).
+ *
+ * Nothing stored is the gesture's usual job, the notifications; [EntryKeys.NOTHING] is the
+ * stored word for a pull that does nothing, and reads back as null because "no action" is
+ * what every caller branches on. Anything else is itself.
+ *
+ * A top-level function so the mapping can be tested without a DataStore behind it.
+ */
+internal fun swipeDownFrom(stored: String?): String? = when (stored) {
+    null -> EntryKeys.NOTIFICATIONS
+    EntryKeys.NOTHING -> null
+    // The up pull's word in the down pull's slot can only arrive from a hand-edited
+    // backup; it names no down gesture, so it reads as the down pull's default rather
+    // than dispatching to nothing while its row announces the app list.
+    EntryKeys.APP_LIST -> EntryKeys.NOTIFICATIONS
+    else -> stored
+}
+
+/**
+ * What a stored swipe-up key means (#194).
+ *
+ * The app list is the only choice that predates this setting, so it is kept in the old
+ * on/off switch and read from there when no key is stored: a phone configured before this
+ * existed keeps opening the list, and one that never opted in keeps doing nothing.
+ *
+ * A top-level function so the mapping can be tested without a DataStore behind it.
+ */
+internal fun swipeUpFrom(stored: String?, opensList: Boolean): String? =
+    // The down pull's word in the up pull's slot can only arrive from a hand-edited
+    // backup; the up dispatch has no verb for it, so it reads as unset (the row would
+    // otherwise announce notifications the gesture silently never runs).
+    if (stored == EntryKeys.NOTIFICATIONS) {
+        EntryKeys.APP_LIST.takeIf { opensList }
+    } else {
+        stored ?: EntryKeys.APP_LIST.takeIf { opensList }
+    }

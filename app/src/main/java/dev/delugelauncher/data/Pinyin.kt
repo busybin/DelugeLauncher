@@ -117,14 +117,30 @@ internal object Pinyin {
      * ("eixi") still beats the last resort of a package name, and everything else keeps the
      * order it had.
      */
-    fun rank(name: String, packageName: String, term: String): Int {
+    fun rank(
+        name: String,
+        packageName: String,
+        term: String,
+        /**
+         * A name the owner gave this app so it can be found by it (#206). Only ever improves
+         * the match: the app still answers to the name it shows, and to its package.
+         */
+        nickname: String? = null,
+    ): Int {
         if (term.isEmpty()) return 0
         // Lowercase once up front with a fixed locale: Turkish dotted-I would otherwise move
         // hits around, and building the pinyin key before the cheap checks costs a full
         // transliteration scan of every app on the first keystroke.
         val folded = term.lowercase(java.util.Locale.ROOT)
         if (name.startsWith(folded, ignoreCase = true)) return 0
+        // A nickname that starts with what was typed ranks like the app's own name would:
+        // someone who named it "Notes" typed "no" expecting the app, not a weaker hit.
+        if (!nickname.isNullOrBlank() && nickname.startsWith(folded, ignoreCase = true)) return 0
         if (name.split(' ', '-', '_', '.').any { it.startsWith(folded, ignoreCase = true) }) return 1
+        // After the name's own word-start match, not before it: an app called "My Cam" whose
+        // nickname happens to contain those letters must not rank below the same match on a
+        // name that starts a word with them. A nickname only ever adds hits, never demotes.
+        if (!nickname.isNullOrBlank() && nickname.contains(folded, ignoreCase = true)) return 2
         if (name.contains(folded, ignoreCase = true)) return 2
         val key = key(name)
         return when {

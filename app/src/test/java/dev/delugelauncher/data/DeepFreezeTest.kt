@@ -88,6 +88,30 @@ class DeepFreezeTest {
     }
 
     @Test
+    fun `a lost journal does not record our own ignore as the prior`() {
+        // The store was torn: the journal entry is gone but the restrictions are live, so
+        // the probe reads back "ignore" — our doing, not the app's. Recording it as the
+        // prior would make release restore the restriction forever.
+        val priors = mapOf((key to "WAKE_LOCK") to "ignore")
+        val suspect = DeepFreezeJournal.merge(
+            emptyMap(),
+            mapOf(key to target),
+            DeepFreezeCommands.levers(34),
+            priors,
+            ignoreProbedIgnore = true,
+        )
+        assertEquals("default", suspect.getValue(key).ops["WAKE_LOCK"])
+
+        val unsuspect = DeepFreezeJournal.merge(
+            emptyMap(),
+            mapOf(key to target),
+            DeepFreezeCommands.levers(34),
+            priors,
+        )
+        assertEquals("ignore", unsuspect.getValue(key).ops["WAKE_LOCK"])
+    }
+
+    @Test
     fun `release puts the recorded mode back and marks a failed command`() {
         val journal = mapOf(
             key to DeepFreezeRecord(
@@ -186,5 +210,25 @@ class DeepFreezeTest {
         val bad = FreezeTarget(packageName = "com.example; rm -rf /", userId = 0, userSerial = 0)
 
         assertTrue(DeepFreezeCommands.hardenScript(listOf(bad), DeepFreezeCommands.levers(34)).isBlank())
+    }
+
+    @Test
+    fun `a torn journal only overrides the rows it actually lost`() {
+        // The journal is written a chunk at a time, so a kill between the commands and the
+        // write leaves a journal that still parses, just without the last rows. Treating that
+        // as "the whole journal is gone" made our own "ignore" read back as the app's prior
+        // for rows that were never lost, and release then kept our restriction.
+        val kept = FreezeTarget(packageName = "com.example.kept", userId = 0, userSerial = 0)
+        val lost = FreezeTarget(packageName = "com.example.lost", userId = 0, userSerial = 0)
+        val merged = DeepFreezeJournal.merge(
+            emptyMap(),
+            mapOf("kept" to kept, "lost" to lost),
+            DeepFreezeCommands.levers(34),
+            mapOf(("kept" to "WAKE_LOCK") to "ignore", ("lost" to "WAKE_LOCK") to "ignore"),
+            ignoreProbedIgnore = true,
+            lostJournalKeys = setOf("lost"),
+        )
+        assertEquals("ignore", merged.getValue("kept").ops["WAKE_LOCK"])
+        assertEquals("default", merged.getValue("lost").ops["WAKE_LOCK"])
     }
 }

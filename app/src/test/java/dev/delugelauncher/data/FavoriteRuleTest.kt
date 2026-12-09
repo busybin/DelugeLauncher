@@ -88,9 +88,11 @@ class FavoriteRuleTest {
 
     @Test
     fun `the daily limit hides a favorite once it has been opened that many times`() {
+        // Opens are counted by package key in production (Prefs.incrementLaunchCount);
+        // the token here names a component, so the lookup must derive the package key.
         val limited = rule(limit = 2)
-        assertFalse("a/A" in listOf(limited).hiddenTokens(quiet.copy(opens = mapOf("a/A" to 1))))
-        assertTrue("a/A" in listOf(limited).hiddenTokens(quiet.copy(opens = mapOf("a/A" to 2))))
+        assertFalse("a/A" in listOf(limited).hiddenTokens(quiet.copy(opens = mapOf("a" to 1))))
+        assertTrue("a/A" in listOf(limited).hiddenTokens(quiet.copy(opens = mapOf("a" to 2))))
     }
 
     @Test

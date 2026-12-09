@@ -425,19 +425,21 @@ class NetworkManager(
             pending = prefs.networkPendingNow(),
             unknown = prefs.networkUnknownNow(),
         )
-        var answered = false
+        var allAnswered = true
         val rows = applied.toList()
         rows.chunked(BATCH).forEach { chunk ->
             val read = shell.runCapture(NetworkCommands.readScript(chunk), TIMEOUT)
-            if (read != null) answered = true
             val parsed = read?.second?.let { NetworkCommands.parseRead(it, chunk) }.orEmpty()
+            // A row the channel did not answer keeps its applied record. Leaving the flag up
+            // would then hide it from the next sync forever, so the whole pass stays unverified.
+            if (read == null || chunk.any { parsed[it] == null }) allAnswered = false
             buckets = NetworkState.verify(buckets, chunk, parsed)
         }
         prefs.setNetworkState(buckets.applied, buckets.pending, buckets.unknown)
         // A pass the channel never answered changes nothing, so leave the flag down and let
         // the next sync ask again: a launcher that started before access was granted would
         // otherwise keep the stale record for the rest of the process.
-        verified = answered
+        verified = allAnswered
     }
 
     /** Lifts every rule this app owns, including the pending ones. */

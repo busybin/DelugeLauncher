@@ -134,6 +134,9 @@ class NowPlayingListenerService : NotificationListenerService() {
         NotificationCountBus.clear()
         NotificationPreviewBus.clear()
         NotificationPanelBus.clear()
+        // Nothing is known once the listener goes away. Clear the persisted counts too, or a
+        // widget after a process restart would still draw badges from before the disconnection.
+        persistCounts(emptyMap())
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) = refresh()

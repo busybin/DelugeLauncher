@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
@@ -59,6 +60,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.RadioButton
 import androidx.compose.foundation.layout.Row as LayoutRow
 import dev.delugelauncher.DelugeApp
@@ -113,15 +115,35 @@ class ClockWidgetConfigActivity : ComponentActivity() {
                 val weatherNow = remember(config.weatherFahrenheit) {
                     ClockWidgetWeather.current(this)
                 }
-                val agendaPreview = remember(config.agendaLookaheadHours, config.agendaRelative) {
-                    ClockWidgetAgenda
-                        .events(this, 1, config.agendaLookaheadHours, config.agendaRelative)
-                        .firstOrNull()?.text
-                }
                 // Asked for here rather than at install, and re-read on the way back so the
                 // section stops offering what has just been granted.
                 var calendarGranted by remember {
                     mutableStateOf(ClockWidgetAgenda.hasCalendarPermission(this))
+                }
+                val agendaPreview = remember(
+                    calendarGranted,
+                    config.agendaLookaheadHours,
+                    config.agendaRelative,
+                    config.agendaColors,
+                    config.agendaHiddenCalendars,
+                ) {
+                    ClockWidgetAgenda
+                        .events(
+                            this,
+                            1,
+                            config.agendaLookaheadHours,
+                            config.agendaRelative,
+                            config.agendaHiddenCalendars,
+                        )
+                        .firstOrNull()?.let { entry ->
+                            // The widget prefixes a coloured dot; the preview cannot tint a
+                            // single glyph, but it must at least show the same text shape.
+                            if (config.agendaColors && entry.color != null) {
+                                "●  ${entry.text}"
+                            } else {
+                                entry.text
+                            }
+                        }
                 }
                 val askCalendar = rememberLauncherForActivityResult(
                     ActivityResultContracts.RequestPermission(),
@@ -170,6 +192,19 @@ class ClockWidgetConfigActivity : ComponentActivity() {
                             AgendaSection(
                                 config = config,
                                 hasPermission = calendarGranted,
+                                calendars = remember(calendarGranted) {
+                                    ClockWidgetAgenda.calendars(this@ClockWidgetConfigActivity)
+                                },
+                                onCalendarShown = { id, shown ->
+                                    config = config.copy(
+                                        agendaHiddenCalendars = if (shown) {
+                                            config.agendaHiddenCalendars - id
+                                        } else {
+                                            config.agendaHiddenCalendars + id
+                                        },
+                                    )
+                                },
+                                onColors = { config = config.copy(agendaColors = it) },
                                 onShow = { config = config.copy(showAgenda = it) },
                                 onRelative = { config = config.copy(agendaRelative = it) },
                                 onCount = { config = config.copy(agendaCount = it) },
@@ -650,6 +685,9 @@ private fun WeatherAppDialog(
 private fun AgendaSection(
     config: ClockWidgetConfig,
     hasPermission: Boolean,
+    calendars: List<ClockWidgetAgenda.Source>,
+    onCalendarShown: (Long, Boolean) -> Unit,
+    onColors: (Boolean) -> Unit,
     onShow: (Boolean) -> Unit,
     onRelative: (Boolean) -> Unit,
     onCount: (Int) -> Unit,
@@ -679,6 +717,49 @@ private fun AgendaSection(
                 }
                 FilledChip(stringResource(R.string.widget_clock_agenda_absolute), !config.agendaRelative) {
                     onRelative(false)
+                }
+            }
+            Chips {
+                FilledChip(stringResource(R.string.widget_clock_agenda_colors_show), config.agendaColors) {
+                    onColors(true)
+                }
+                FilledChip(stringResource(R.string.widget_clock_agenda_colors_hide), !config.agendaColors) {
+                    onColors(false)
+                }
+            }
+            // Only worth asking with more than one to choose from.
+            if (calendars.isNotEmpty()) {
+                Text(
+                    stringResource(R.string.widget_clock_agenda_calendars),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                calendars.forEach { source ->
+                    val shown = source.id !in config.agendaHiddenCalendars
+                    LayoutRow(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onCalendarShown(source.id, !shown) },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        // The whole row is the target; a live Checkbox here would toggle twice.
+                        Checkbox(checked = shown, onCheckedChange = null)
+                        Box(
+                            Modifier
+                                .size(10.dp)
+                                .background(Color(source.color), CircleShape),
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Text(source.name, style = MaterialTheme.typography.bodyMedium)
+                            if (source.account.isNotEmpty() && source.account != source.name) {
+                                Text(
+                                    source.account,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                                )
+                            }
+                        }
+                    }
                 }
             }
             SliderRow(

@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import dev.delugelauncher.DelugeApp
+import dev.delugelauncher.data.NetworkAppState
 import dev.delugelauncher.data.NetworkMode
 import dev.delugelauncher.data.Prefs
 
@@ -38,7 +39,11 @@ class NetworkPackageReceiver : BroadcastReceiver() {
                             }
                         }
                         Intent.ACTION_PACKAGE_FULLY_REMOVED -> {
-                            prefs.setNetworkBlocked(packageName, false)
+                            // A reinstall is a new app as far as the user is concerned: clear
+                            // every policy bucket, not just the block list. An old UNRESTRICTED
+                            // row would otherwise survive and silently let it through a freeze.
+                            prefs.setNetworkAppState(packageName, NetworkAppState.FOLLOW_FREEZE)
+                            prefs.clearNetworkAppState(packageName)
                             manager?.sync()
                         }
                     }

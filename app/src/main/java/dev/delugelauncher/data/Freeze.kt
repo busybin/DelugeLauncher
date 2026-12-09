@@ -374,12 +374,82 @@ object FreezeSelection {
     data class ListedBatch(val targets: List<String>, val skipped: Int)
 
     /**
+     * The listed rows the device already holds frozen while the record does not say so.
+     *
+     * The record is written after the command returns, so it can trail the device by one
+     * write. A row drawn as free because of that gap is a tap that starts an app the system
+     * has suspended, which dead-ends on the "unpause and open" dialog. Drawing it frozen
+     * instead keeps the row honest until [FreezeManager.reconcileApplied] adopts the pause.
+     *
+     * Only rows the user listed are considered: an app the platform disabled or hid on its
+     * own is not this list's business, and drawing it frozen would offer a lift nobody made.
+     * [held] maps a package name to the method the device's own flags imply.
+     */
+    fun heldOnDevice(
+        planned: Collection<String>,
+        frozen: Map<String, FreezeMethod>,
+        held: Map<String, FreezeMethod>,
+    ): Map<String, FreezeMethod> = buildMap {
+        planned.forEach { key ->
+            // Another profile's flag is read one call at a time and is not in [held].
+            if (FreezeTargetKey.userSerial(key) != 0L || key in frozen) return@forEach
+            held[FreezeTargetKey.packageName(key)]?.let { put(key, it) }
+        }
+    }
+
+    /**
+     * The method a device state implies, for [heldOnDevice]. Null when the app reads free.
+     */
+    fun heldMethod(
+        installed: Boolean,
+        suspended: Boolean,
+        hidden: Boolean,
+        enabled: Boolean,
+        parkedByPlatform: Boolean = false,
+    ): FreezeMethod? = when {
+        !installed -> null
+        suspended -> FreezeMethod.SUSPEND
+        hidden -> FreezeMethod.HIDE
+        // The platform's own "disabled until used" spot is not a freeze by anyone's hand.
+        !enabled && !parkedByPlatform -> FreezeMethod.DISABLE
+        else -> null
+    }
+
+    /**
      * Whether a lift under [method] can be confirmed by reading the device afterwards.
      *
      * Hiding has no public state to read, so there a clean command is the only answer there
      * is; without this the lift was believed to have happened and its command never ran.
      */
     fun verifiable(method: FreezeMethod?): Boolean = method != FreezeMethod.HIDE
+
+    /**
+     * The listed rows the device already holds paused while the record does not say so.
+     *
+     * A freeze run suspends an app and writes the record after the command returns; a process
+     * killed in between leaves the pause in place with no record, and every row then draws the
+     * app as free. Tapping it starts an app the system has suspended, which dead-ends on the
+     * "unpause and open" dialog and asks the user to undo a freeze they never see listed.
+     *
+     * Kept pure so the rule can be pinned down: only a SUSPEND row in the launcher's own
+     * profile is adopted, because another profile's flag is not readable with the same
+     * confidence and a pause this list did not ask for is not this list's to own.
+     */
+    fun stranded(
+        plan: Map<String, FreezeMethod>,
+        applied: Set<String>,
+        locked: Set<String> = emptySet(),
+        /** Keys whose device state is genuinely known to be paused right now. */
+        paused: Set<String> = emptySet(),
+    ): List<String> = plan.entries
+        .filter { (key, method) ->
+            method == FreezeMethod.SUSPEND &&
+                key !in applied &&
+                key !in locked &&
+                key in paused &&
+                FreezeTargetKey.userSerial(key) == 0L
+        }
+        .map { it.key }
 }
 
 /** One app in one profile, as the freeze list names it. */
@@ -1170,6 +1240,16 @@ class FreezeManager(private val context: Context, private val prefs: Prefs) {
     @Volatile
     private var probedAt = 0L
 
+    /**
+     * When the record was last checked against the device.
+     *
+     * Returning to the home screen asks for it every time, and the answer cannot change inside
+     * a second or two; the read is a whole-package list. Under the [gate], so an idle read
+     * races nothing.
+     */
+    @Volatile
+    private var reconciledAt = 0L
+
     /** A second entry point must not start a parallel probe, and another `su` prompt. */
     private val probeGate = Mutex()
 
@@ -1497,11 +1577,22 @@ class FreezeManager(private val context: Context, private val prefs: Prefs) {
      * un-restricted. Only states the platform answers are checked, because HIDE has no
      * public answer.
      *
-     * Called when the freeze screen opens, and when the system says it lifted a pause by
-     * itself (the "unpause and open" dialog). The network follows this record, so a pause the
-     * app does not know about would keep the app offline after it is already open.
+     * Called when the freeze screen opens, when the launcher comes back to the home screen,
+     * and when the system says it lifted a pause by itself (the "unpause and open" dialog).
+     * The network follows this record, so a pause the app does not know about would keep the
+     * app offline after it is already open.
+     *
+     * [throttled] is for the resume path: coming back from an app is a frequent event and the
+     * device cannot have changed its answer in between. Every other caller wants the fresh
+     * answer and passes false.
      */
-    suspend fun reconcileApplied() = reconcile()
+    suspend fun reconcileApplied(throttled: Boolean = false) {
+        // Stamped after the work: a reconcile that throws must not suppress the retry
+        // for a whole TTL window (callers swallow the failure into runCatching).
+        if (throttled && System.currentTimeMillis() - reconciledAt < RECONCILE_TTL_MS) return
+        reconcile()
+        reconciledAt = System.currentTimeMillis()
+    }
 
     private suspend fun reconcile() = gate.withLock {
         val plan = prefs.freezeMethodsNow()
@@ -1532,16 +1623,44 @@ class FreezeManager(private val context: Context, private val prefs: Prefs) {
                     FreezeTargetKey.userSerial(key) == 0L &&
                     targetOf(key)?.let {
                         snapshot.state(it)?.installed != false &&
-                            !suspendedNow(it) && snapshot.state(it)?.enabled != false
+                            suspendedNow(it) == false && snapshot.state(it)?.enabled != false
                     } == true
             }
+        }
+        // The other direction: the device holds a pause this record never heard of. A run
+        // killed between the suspend command and the write leaves exactly that — the app is
+        // paused, the list still names it, and no row draws it as frozen, so a tap hands the
+        // user to the system's own "unpause and open" dialog.
+        //
+        // The snapshot flag is the cheap filter; only the rows it already calls paused are
+        // asked the per-package question, because adopting a pause that is not there would
+        // draw a free app as frozen until the user lifted it by hand.
+        val candidates = withContext(Dispatchers.IO) {
+            plan.filter { (key, method) ->
+                method == FreezeMethod.SUSPEND &&
+                    key !in applied &&
+                    key !in locked &&
+                    FreezeTargetKey.userSerial(key) == 0L &&
+                    targetOf(key)?.let { target ->
+                        snapshot.state(target)?.let { it.installed && it.suspended }
+                    } == true
+            }.keys
+        }
+        val pausedNow = withContext(Dispatchers.IO) {
+            candidates.filter { key ->
+                targetOf(key)?.let { suspendedNow(it) == true } == true
+            }.toSet()
+        }
+        val strandedNow = FreezeSelection.stranded(plan, applied, locked, pausedNow)
+        if (strandedNow.isNotEmpty()) {
+            prefs.setFreezeApplied(strandedNow.toSet(), applied = true)
         }
         if (unpaused.isNotEmpty()) {
             restoreBackground(unpaused, snapshot)
             prefs.setFreezeApplied(unpaused.toSet(), applied = false)
         }
         if (noLonger.isEmpty()) {
-            if (unpaused.isNotEmpty()) _changes.value += 1
+            if (unpaused.isNotEmpty() || strandedNow.isNotEmpty()) _changes.value += 1
             return@withLock
         }
         prefs.setFreezeApplied(noLonger.toSet(), applied = false)
@@ -2768,15 +2887,15 @@ class FreezeManager(private val context: Context, private val prefs: Prefs) {
             }
             states = withContext(Dispatchers.IO) { FreezeSnapshot.read(context) }
         }
-        val canHide = policy.active || (binder.available() && binder.canHide())
         var pending = withContext(Dispatchers.IO) {
             resolved.filter { (_, pair) ->
                 val (method, target) = pair
                 // An unreadable hidden flag is not proof of a failed unhide: the command's
                 // own exit status is the only answer this phone gives, and pretending
                 // otherwise pinned every HIDE row to "still frozen" forever.
-                !freeNow(states, target, method) ||
-                    (method == FreezeMethod.HIDE && !canHide)
+                // A HIDE row that already reads visible is done: it needs no lift channel at
+                // all, and keeping it pending made it impossible to clear without one.
+                !freeNow(states, target, method)
             }.map { it.first to it.second.first }
         }
         // A suspension is recorded against whoever made it and only that identity can lift it,
@@ -2981,16 +3100,23 @@ class FreezeManager(private val context: Context, private val prefs: Prefs) {
                 ?: return true
             return FreezeState.hiddenState(info)?.not() ?: false
         }
-        val suspended = if (target.userSerial == 0L) suspendedNow(target) else state.suspended
+        val suspended = if (target.userSerial == 0L) {
+            suspendedNow(target) ?: state.suspended
+        } else {
+            state.suspended
+        }
         return FreezeVerdict.free(state, suspended, parkedByPlatform(target))
     }
 
-    private fun suspendedNow(target: FreezeTarget): Boolean =
-        target.userSerial == 0L &&
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+    /** Null when the platform cannot answer: an unreadable flag is not a free app. */
+    private fun suspendedNow(target: FreezeTarget): Boolean? =
+        if (target.userSerial != 0L || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            null
+        } else {
             runCatching {
                 context.packageManager.isPackageSuspended(target.packageName)
-            }.getOrDefault(false)
+            }.getOrNull()
+        }
 
     companion object {
         /** Printed instead of a file body when the backup does not exist yet. */
@@ -2999,6 +3125,9 @@ class FreezeManager(private val context: Context, private val prefs: Prefs) {
         /** Long enough to cover a burst of taps, short enough to notice a revoked grant. */
         private const val PROBE_TTL_MS = 10_000L
         private const val PROTECT_TTL_MS = 30_000L
+
+        /** Short enough that a pause adopted on the way back in still beats the first tap. */
+        private const val RECONCILE_TTL_MS = 5_000L
 
         private const val FOREGROUND_DUMP =
             "dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity|mFocusedApp'"

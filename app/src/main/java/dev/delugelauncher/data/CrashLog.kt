@@ -6,6 +6,8 @@ import android.content.pm.LauncherApps
 import android.os.Build
 import android.os.Process
 import dev.delugelauncher.BuildConfig
+import dev.delugelauncher.DelugeApp
+import kotlinx.coroutines.flow.first
 import java.io.File
 import java.io.PrintWriter
 import java.io.StringWriter
@@ -81,11 +83,35 @@ object CrashLog {
      * Names belonging to a second profile are taken out here rather than at the copy button:
      * the trace is also shown on screen, and it exists to be pasted somewhere public.
      */
-    fun read(context: Context): String? {
+    suspend fun read(context: Context): String? {
         val trace = runCatching { file(context).takeIf { it.isFile }?.readText() }.getOrNull()
             ?.takeIf { it.isNotBlank() }
             ?: return null
-        return CrashRedaction.redact(trace, otherProfile(context))
+        val launcherViews = otherProfile(context)
+        // A locked private space is invisible to LauncherApps, so the live predicate alone can
+        // say "not mine" about a package the user is hiding. Stored |uN keys answer too.
+        val storedForeign = storedForeignPackages(context)
+        return CrashRedaction.redact(trace) { pkg -> storedForeign.contains(pkg) || launcherViews(pkg) }
+    }
+
+    /** Packages stored under a non-main profile, whether or not that profile is unlocked. */
+    private suspend fun storedForeignPackages(context: Context): Set<String> {
+        val prefs = (context.applicationContext as? DelugeApp)?.prefs ?: return emptySet()
+        return runCatching {
+            val keys = buildSet<String> {
+                addAll(prefs.favorites.first())
+                addAll(prefs.hiddenApps.first())
+                prefs.folders.first().forEach { addAll(it.apps) }
+                addAll(prefs.nameOverrides.first().keys)
+                addAll(prefs.iconOverrides.first().keys)
+                addAll(prefs.launchCounts.first().keys)
+                addAll(prefs.appTags.first().keys)
+                prefs.favoriteRules.first().forEach { addAll(it.tokens) }
+            }
+            keys.mapNotNull { key ->
+                EntryKeys.appPackage(key)?.takeIf { it.second != 0L }?.first
+            }.toSet()
+        }.getOrDefault(emptySet())
     }
 
     /** Whether a package is installed in some profile other than the one running this app. */

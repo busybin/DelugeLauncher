@@ -92,8 +92,10 @@ class PinShortcutActivity : ComponentActivity() {
         // the whole point of being handed one before answering.
         val icon = runCatching { launcherApps.getShortcutBadgedIconDrawable(shortcut, density) }.getOrNull()
             ?: runCatching { launcherApps.getShortcutIconDrawable(shortcut, density) }.getOrNull()
-        val label = shortcut.shortLabel?.toString()
-            ?: shortcut.longLabel?.toString()
+        // An empty shortLabel is still non-null; falling through to the long one is what
+        // keeps the confirmation from showing a blank app name.
+        val label = shortcut.shortLabel?.takeIf { it.isNotBlank() }?.toString()
+            ?: shortcut.longLabel?.takeIf { it.isNotBlank() }?.toString()
             ?: shortcut.`package`
         val publisher = runCatching {
             packageManager.getApplicationInfo(shortcut.`package`, 0).loadLabel(packageManager).toString()

@@ -29,7 +29,10 @@ internal object RuleConditions {
                     return false
                 }
             FavoriteRuleWifi.OFF ->
-                if (wifiNames.isNotEmpty() && context.wifiSsid != null && context.wifiSsid in wifiNames) {
+                if (wifiNames.isEmpty()) {
+                    // No names means "Wi-Fi is off", not "any network qualifies".
+                    if (context.wifiSsid != null) return false
+                } else if (context.wifiSsid != null && context.wifiSsid in wifiNames) {
                     return false
                 }
         }

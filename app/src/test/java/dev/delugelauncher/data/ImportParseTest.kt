@@ -33,6 +33,13 @@ class ImportParseTest {
     }
 
     @Test
+    fun `a known key with a wrong declared type is skipped`() {
+        val parsed = parseImport(file("icon_size_dp" to str("20")))!!
+        assertTrue(parsed.values.isEmpty())
+        assertEquals(1, parsed.dropped)
+    }
+
+    @Test
     fun `the language is lifted out of the value list`() {
         val parsed = parseImport(file(LANGUAGE_KEY to str("zh-CN")))!!
         assertEquals("zh-CN", parsed.language)

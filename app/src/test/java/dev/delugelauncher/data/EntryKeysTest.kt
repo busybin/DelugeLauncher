@@ -24,6 +24,67 @@ class EntryKeysTest {
     }
 
     @Test
+    fun `an update that renames one activity carries the stored key over`() {
+        val old = "com.example.app/com.example.app.OldActivity"
+        val new = "com.example.app/com.example.app.NewActivity"
+        assertEquals(
+            mapOf(old to new),
+            EntryKeys.movedActivities(
+                stored = listOf(old, "folder:abc", EntryKeys.shortcut("com.example.app", "s1")),
+                current = listOf(new),
+            ),
+        )
+    }
+
+    @Test
+    fun `two activities in one package leave the old key alone`() {
+        val old = "com.example.app/com.example.app.OldActivity"
+        assertEquals(
+            emptyMap<String, String>(),
+            EntryKeys.movedActivities(
+                stored = listOf(old),
+                current = listOf("com.example.app/A", "com.example.app/B"),
+            ),
+        )
+    }
+
+    @Test
+    fun `a package that is not installed yet is left for a later reload`() {
+        val old = "com.example.app/com.example.app.OldActivity"
+        assertEquals(
+            emptyMap<String, String>(),
+            EntryKeys.movedActivities(stored = listOf(old), current = listOf("com.other/B")),
+        )
+    }
+
+    @Test
+    fun `a renamed activity in another profile does not take the main profile's key`() {
+        val old = "com.example.app/com.example.app.OldActivity|u10"
+        val newMain = "com.example.app/com.example.app.NewActivity"
+        assertEquals(
+            emptyMap<String, String>(),
+            EntryKeys.movedActivities(stored = listOf(old), current = listOf(newMain)),
+        )
+    }
+
+    @Test
+    fun `two old activities for one new key are left alone`() {
+        val a = "com.example.app/com.example.app.A"
+        val b = "com.example.app/com.example.app.B"
+        val c = "com.example.app/com.example.app.C"
+        assertEquals(
+            emptyMap<String, String>(),
+            EntryKeys.movedActivities(listOf(a, b), listOf(c)),
+        )
+    }
+
+    @Test
+    fun `a shortcut id ending in a profile suffix is refused`() {
+        assertFalse(EntryKeys.isStorableShortcutId("bookmark|u10"))
+        assertTrue(EntryKeys.isStorableShortcutId("bookmark|u"))
+    }
+
+    @Test
     fun `a shortcut key round-trips`() {
         val key = EntryKeys.shortcut("org.browser", "bookmark-42")
         assertEquals("shortcut:org.browser/bookmark-42", key)

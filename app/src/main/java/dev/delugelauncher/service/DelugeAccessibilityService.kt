@@ -36,6 +36,14 @@ class DelugeAccessibilityService : AccessibilityService() {
         fun openNotificationShade(): Boolean =
             instance?.performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS) ?: false
 
+        /**
+         * Recent tasks, which the home screen cannot open on its own: an app may not start
+         * another app's recents. Returns false when the service is off, so the caller can say
+         * why nothing happened instead of swallowing the press.
+         */
+        fun openRecents(): Boolean =
+            instance?.performGlobalAction(GLOBAL_ACTION_RECENTS) ?: false
+
         /** Locking the screen has no public API either; this is the sanctioned route. */
         fun lockScreen(): Boolean {
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
