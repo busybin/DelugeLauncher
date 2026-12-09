@@ -166,7 +166,9 @@ class AppListFoldersTest {
     @Test
     fun `folders at the top get a heading and a dot on the strip instead of a letter`() {
         val model = build(showFolders = true, foldersSection = "Folders")
-        assertEquals(AppListRow.Header("Folders"), model.rows[0])
+        // A section heading, not a letter: it sits above the alphabet and owns no strip mark
+        // of its own, which is what keeps its row key apart from a letter of the same name.
+        assertEquals(AppListRow.Header("Folders", HeaderKind.SECTION), model.rows[0])
         assertEquals(
             listOf("Archive", "Photos"),
             model.rows.drop(1).take(2).map { (it as AppListRow.FolderRow).folder.name },

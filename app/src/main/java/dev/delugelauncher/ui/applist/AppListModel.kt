@@ -52,7 +52,12 @@ sealed interface ListItem {
  */
 @Immutable
 sealed interface CellRow {
-    data class Header(val text: String) : CellRow
+    /**
+     * [kind] separates a heading the alphabet owns from one a tag owns. Both are drawn the
+     * same, but a tag is whatever the owner typed — one called "A" sits beside the letter A
+     * and would otherwise be the same row key, which the list refuses to draw twice.
+     */
+    data class Header(val text: String, val kind: HeaderKind = HeaderKind.LETTER) : CellRow
     data class One(val item: ListItem) : CellRow
     data class Two(val left: ListItem, val right: ListItem?) : CellRow
 
@@ -97,7 +102,7 @@ fun AppListModel.toCells(twoColumn: Boolean): CellModel {
         return CellModel(
             rows = rows.map { row ->
                 when (row) {
-                    is AppListRow.Header -> CellRow.Header(row.text)
+                    is AppListRow.Header -> CellRow.Header(row.text, row.kind)
                     is AppListRow.Entry -> CellRow.One(ListItem.AppItem(row))
                     is AppListRow.FolderRow -> CellRow.One(ListItem.FolderItem(row))
                 }
@@ -144,7 +149,7 @@ fun AppListModel.toCells(twoColumn: Boolean): CellModel {
         recordLetter(i)
         when (val row = rows[i]) {
             is AppListRow.Header -> {
-                cellRows += CellRow.Header(row.text)
+                cellRows += CellRow.Header(row.text, row.kind)
                 i++
             }
             is AppListRow.Entry, is AppListRow.FolderRow -> {
@@ -190,8 +195,55 @@ internal fun tagStripLabel(label: String): String =
 /** How many characters of a tag the strip shows. Three reads, one does not. */
 internal const val STRIP_LABEL_CHARS = 3
 
+/**
+ * The longest tag that can be created. A tag is drawn as a heading and widened into the
+ * strip until it is unique, so an unbounded one stretches both; 24 keeps the strip sane
+ * while leaving room for any name a person would actually type (the strip widens only on
+ * collision, so ordinary tags still show three characters). The cap is on creation only:
+ * a longer tag arriving by import still widens to uniqueness, so it stays reachable by
+ * scrubbing rather than being stranded scroll-only.
+ */
+internal const val MAX_TAG_CHARS = 24
+
 /** The strip's mark for the folders when they have a section of their own, above the letters. */
 internal const val FOLDERS_LETTER = "•"
+
+/**
+ * The strip's mark for the settings row, which is pinned after Z. Always drawn when the
+ * row is shown: it is the only sign that pushing past the last letter lands on Settings,
+ * and a cell nobody can see teaches nobody (drawn only past a following
+ * section, so a default list — no Recent section, no private section — showed no mark).
+ */
+internal const val SETTINGS_LETTER = "⚙"
+
+/**
+ * Gives the settings row, which follows the last row, a mark at the end of the strip.
+ * Skipped only when the strip has no letters at all, or a user tag named ⚙ already owns
+ * that cell.
+ */
+fun CellModel.withSettingsMark(): CellModel =
+    if (letterIndex.isEmpty() || letterIndex.any { it.first == SETTINGS_LETTER }) {
+        // A user tag literally named ⚙ already owns that cell. Adding a second one would
+        // draw two identical cells jumping to different places; pushing past the last
+        // letter still reaches the settings row (the screen checks showSettingsRow before
+        // the post-alphabet tail), as it does when there is no mark at all.
+        this
+    } else {
+        copy(letterIndex = letterIndex + (SETTINGS_LETTER to rows.size))
+    }
+
+/**
+ * The strip's letters as the touch zone must count them: the model's own letters plus the
+ * settings mark cell when the row is shown. The zone on the home screen and the strip drawn
+ * over the open list read from this one list — counting cells the drawing does not have (or
+ * the other way round) put the finger's letter one cell off from the one it touched.
+ */
+fun AppListModel.stripLetters(showSettingsRow: Boolean): List<String> =
+    if (showSettingsRow && letters.isNotEmpty() && SETTINGS_LETTER !in letters) {
+        letters + SETTINGS_LETTER
+    } else {
+        letters
+    }
 
 /** The auto-tagger's word in every shipped language, read from `tag_frequent`. */
 internal fun autoTagWords(context: Context): Set<String> {
@@ -206,9 +258,12 @@ internal fun autoTagWords(context: Context): Set<String> {
 
 private val AUTO_TAG_LOCALES = listOf("en", "zh-CN", "es", "fr", "ar", "pt-BR", "ru", "ja")
 
+/** Which part of the list a heading belongs to. Only [TAG] can collide with a letter. */
+enum class HeaderKind { LETTER, TAG, SECTION }
+
 @Immutable
 sealed interface AppListRow {
-    data class Header(val text: String) : AppListRow
+    data class Header(val text: String, val kind: HeaderKind = HeaderKind.LETTER) : AppListRow
 
     /**
      * One app, and which part of the list it is in.
@@ -533,7 +588,19 @@ fun buildAppListModel(
     // for rather than by its first letter. The strip shows each tag by its first three
     // characters, centred on its own row like every other entry; the heading shows it in full.
     // Two tags sharing the first three lengthen until they differ, or the second is unreachable.
-    val usedStripLabels = mutableSetOf<String>()
+    // The one-letter labels are taken before any tag is widened into: the alphabet's own
+    // letters, the digits bucket, the kana/kanji headings and the two strip marks. A tag
+    // whose widened label would land on one of them (a tag literally named "A", "•" or "⚙")
+    // gets no strip cell of its own and stays reachable by scrolling — sharing a cell with
+    // the alphabet or a mark would send one letter to two sections.
+    val usedStripLabels = mutableSetOf<String>().apply {
+        ('A'..'Z').forEach { add(it.toString()) }
+        add("#")
+        KANA_ROWS.forEach { add(it.toString()) }
+        add(KANJI_HEADING.toString())
+        add(SETTINGS_LETTER)
+        add(FOLDERS_LETTER)
+    }
     tagSections.forEach { (label, group) ->
         val shown = group.filter { it.key !in hidden }
         if (shown.isNotEmpty()) {
@@ -552,7 +619,7 @@ fun buildAppListModel(
                 letterIndex += strip to rows.size
                 usedStripLabels += strip
             }
-            rows += AppListRow.Header(label)
+            rows += AppListRow.Header(label, HeaderKind.TAG)
             shown.sortedWith(
                 compareBy(orderKey, { it.key })
             ).forEach { rows += AppListRow.Entry(it, section = tagSectionToken(label)) }
@@ -592,8 +659,12 @@ fun buildAppListModel(
     // place of its own is the whole point of the switch. The strip marks it with a dot rather
     // than a letter, which it is not.
     if (foldersSection != null && folderRows.isNotEmpty()) {
-        letterIndex += FOLDERS_LETTER to rows.size
-        if (showHeaders) rows += AppListRow.Header(foldersSection)
+        // A user tag literally named • already owns the dot cell; a second one would draw
+        // two identical cells jumping to different places (see withSettingsMark).
+        if (letterIndex.none { it.first == FOLDERS_LETTER }) {
+            letterIndex += FOLDERS_LETTER to rows.size
+        }
+        if (showHeaders) rows += AppListRow.Header(foldersSection, HeaderKind.SECTION)
         folderRows.sortedWith(
             compareBy(
                 { folderLabel(it.folder).lowercase(java.util.Locale.ROOT) },
@@ -642,7 +713,7 @@ fun buildAppListModel(
             .sortedByDescending { it.installedAt }
             .take(limit)
         if (recent.isNotEmpty()) {
-            rows += AppListRow.Header(label)
+            rows += AppListRow.Header(label, HeaderKind.SECTION)
             recent.forEach { rows += AppListRow.Entry(it, section = RECENT_SECTION) }
         }
     }
@@ -650,7 +721,7 @@ fun buildAppListModel(
     // Last, so the padlock and the apps it lets out sit together at the bottom rather than
     // under P, where nobody looking for the space thinks to look.
     val privateApps = if (privateSectionLabel == null) emptyList() else all.filter { it.privateProfile }
-    if (privateApps.isNotEmpty()) rows += AppListRow.Header(privateSectionLabel!!)
+    if (privateApps.isNotEmpty()) rows += AppListRow.Header(privateSectionLabel!!, HeaderKind.SECTION)
     padlock.forEach { rows += AppListRow.Entry(it) }
     privateApps.sortedWith(
         compareBy(orderKey, { it.key })

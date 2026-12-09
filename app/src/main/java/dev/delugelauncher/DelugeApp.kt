@@ -16,6 +16,7 @@ import dev.delugelauncher.service.FreezeAutoService
 import dev.delugelauncher.service.FreezeShortcuts
 import dev.delugelauncher.widget.ClockWidgetBattery
 import dev.delugelauncher.widget.DelugeAppWidgetHost
+import dev.delugelauncher.widget.HostedWidgets
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -49,6 +50,9 @@ class DelugeApp : Application() {
         private set
     lateinit var widgetHost: DelugeAppWidgetHost
         private set
+
+    /** Where the widgets on the home screen are, for the edge strip drawn over them. */
+    val hostedWidgets = HostedWidgets()
 
     /** Outlives any screen, for work that must finish even as the launcher is left behind. */
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

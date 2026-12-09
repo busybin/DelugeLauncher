@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.delugelauncher.ui
 
+import androidx.annotation.StringRes
 import android.app.Activity.RESULT_OK
 import android.Manifest
 import android.app.role.RoleManager
@@ -58,6 +59,7 @@ import dev.delugelauncher.data.FreezeProtection
 import dev.delugelauncher.data.IconShape
 import dev.delugelauncher.data.TwoColumnLabels
 import dev.delugelauncher.data.IconPackRepository
+import dev.delugelauncher.data.ImportLimits
 import dev.delugelauncher.data.NetworkStatus
 import dev.delugelauncher.ui.common.BrickWarningDialog
 import dev.delugelauncher.ui.common.BrickWarningHolder
@@ -155,6 +157,7 @@ import dev.delugelauncher.ui.settings.ManageFavoritesScreen
 import dev.delugelauncher.ui.settings.SettingsScreen
 import dev.delugelauncher.ui.settings.SettingsScreenModel
 import dev.delugelauncher.ui.settings.SettingsActionsA
+import dev.delugelauncher.ui.settings.SwipeGestureRows
 import dev.delugelauncher.ui.settings.SettingsActionsB
 import dev.delugelauncher.ui.theme.rememberContentColor
 import dev.delugelauncher.widget.ClockWidgetProvider
@@ -254,6 +257,12 @@ fun DelugeNavHost(
         )
     }
     val allApps = appsAndSpace.apps
+    // An update can rename an app's activity, changing its key. Carry what was stored under
+    // the old one across, or the app drops out of favorites and loses its name (#198).
+    LaunchedEffect(allApps) {
+        val keys = allApps.filter { it.kind == EntryKind.APP }.map { it.key }
+        if (keys.isNotEmpty()) app.prefs.followMovedActivities(keys)
+    }
     // Kept beside the list because the settings screens need it for keys whose rows are
     // deliberately absent: a favorite inside a locked private space has nothing to look up.
     val privateSpace = appsAndSpace.privateSpace
@@ -709,11 +718,14 @@ fun DelugeNavHost(
         if (hasCustomWidgetHeight) widgetHeightDp else (autoWidgetHeightResolved ?: widgetHeightDp)
     val widgetSidePaddingDp by app.prefs.widgetSidePaddingDp.collectAsState(initial = sidePaddingDp)
     val widgetOffsetXDp by app.prefs.widgetOffsetXDp.collectAsState(initial = 0)
-    val swipeUpOpensList by app.prefs.swipeUpOpensList.collectAsState(initial = false)
+    val swipeUpAction by app.prefs.swipeUpAction.collectAsState(initial = null)
+    val swipeDownAction by app.prefs.swipeDownAction.collectAsState(initial = EntryKeys.NOTIFICATIONS)
     val appListSearchEnabled by app.prefs.appListSearchEnabled.collectAsState(initial = false)
     val appListSearchBottom by app.prefs.appListSearchBottom.collectAsState(initial = false)
     val sectionTopPercent by app.prefs.sectionTopPercent.collectAsState(initial = 26)
     val closeFolderOnLaunch by app.prefs.closeFolderOnLaunch.collectAsState(initial = false)
+    val oneFolderOpen by app.prefs.oneFolderOpen.collectAsState(initial = false)
+    val hideNavBar by app.prefs.hideNavBar.collectAsState(initial = false)
     val showListHeaders by app.prefs.showListHeaders.collectAsState(initial = true)
     val showSettingsRow by app.prefs.showSettingsRow.collectAsState(initial = true)
     val appListFolders by app.prefs.appListFolders.collectAsState(initial = false)
@@ -1075,7 +1087,12 @@ fun DelugeNavHost(
         scope.launch {
             val text = withContext(Dispatchers.IO) {
                 runCatching {
-                    context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                    // Capped read: the size limit has to bite before the whole file is in
+                    // the heap, not after it (ImportLimits.read returns null past the cap).
+                    // `use` closes the descriptor whether the read finishes, bails at the cap
+                    // or throws — ImportLimits.read only counts bytes and never closes.
+                    context.contentResolver.openInputStream(uri)
+                        ?.use { ImportLimits.read(it) }
                 }.getOrNull()
             }
             if (text == null) {
@@ -1226,7 +1243,9 @@ fun DelugeNavHost(
         widgetSidePaddingDp = widgetSidePaddingDp,
         widgetOffsetXDp = widgetOffsetXDp,
         edgeZoneWidthDp = edgeZoneWidthDp,
-        swipeUpOpensAppList = swipeUpOpensList,
+        swipeUpOpensAppList = swipeUpAction == EntryKeys.APP_LIST,
+        swipeUpAction = swipeUpAction,
+        swipeDownAction = swipeDownAction,
         appListSearch = appListSearchEnabled,
         appListSearchBottom = appListSearchBottom,
         sectionTopPercent = sectionTopPercent,
@@ -1745,6 +1764,8 @@ fun DelugeNavHost(
                     onSetReduceMotion = { scope.launch { app.prefs.setReduceMotion(it) } },
                     onSetSectionTopPercent = { scope.launch { app.prefs.setSectionTopPercent(it) } },
                     onSetCloseFolderOnLaunch = { scope.launch { app.prefs.setCloseFolderOnLaunch(it) } },
+                    onSetOneFolderOpen = { scope.launch { app.prefs.setOneFolderOpen(it) } },
+                    onSetHideNavBar = { scope.launch { app.prefs.setHideNavBar(it) } },
                     onSetFavoritesSource = { scope.launch { app.prefs.setFavoritesSource(it) } },
                     onSetFrequentCount = { scope.launch { app.prefs.setFrequentCount(it) } },
                     onSetScreenshotMode = { scope.launch { app.prefs.setScreenshotMode(it) } },
@@ -1838,7 +1859,6 @@ fun DelugeNavHost(
                     onSetAppListSearch = { scope.launch { app.prefs.setAppListSearchEnabled(it) } },
                     onSetAppListSearchBottom = { scope.launch { app.prefs.setAppListSearchBottom(it) } },
                     onSetAppListSearchHidden = { scope.launch { app.prefs.setAppListSearchHidden(it) } },
-                    onSetSwipeUpOpensList = { scope.launch { app.prefs.setSwipeUpOpensList(it) } },
                     onOpenSlotPicker = { slot, kind ->
                         navController.navigate("slotpicker/" + slot.name + "/" + kind.name)
                     },
@@ -2010,6 +2030,10 @@ fun DelugeNavHost(
                 onSetSectionTopPercent = actionsA.onSetSectionTopPercent,
                 closeFolderOnLaunch = closeFolderOnLaunch,
                 onSetCloseFolderOnLaunch = actionsA.onSetCloseFolderOnLaunch,
+                oneFolderOpen = oneFolderOpen,
+                onSetOneFolderOpen = actionsA.onSetOneFolderOpen,
+                hideNavBar = hideNavBar,
+                onSetHideNavBar = actionsA.onSetHideNavBar,
                 favoritesSource = favoritesSource,
                 onSetFavoritesSource = actionsA.onSetFavoritesSource,
                 frequentCount = frequentCount,
@@ -2059,7 +2083,13 @@ fun DelugeNavHost(
                 appListSearch = appListSearchEnabled,
                 appListSearchBottom = appListSearchBottom,
                 appListSearchHidden = appListSearchHidden,
-                swipeUpOpensList = swipeUpOpensList,
+                swipeUpOpensList = swipeUpAction == EntryKeys.APP_LIST,
+                swipeGestures = SwipeGestureRows(
+                    upLabel = swipeActionLabel(swipeUpAction, appsByKey, nameOverrides),
+                    downLabel = swipeActionLabel(swipeDownAction, appsByKey, nameOverrides),
+                    onOpenUp = { navController.navigate("swipeup/picker") },
+                    onOpenDown = { navController.navigate("swipedown/picker") },
+                ),
                 alignment = alignment,
                 appListAlignment = appListAlignment,
                 iconSide = iconSide,
@@ -2114,27 +2144,30 @@ fun DelugeNavHost(
                 onSetAppListSearch = actionsB.onSetAppListSearch,
                 onSetAppListSearchBottom = actionsB.onSetAppListSearchBottom,
                 onSetAppListSearchHidden = actionsB.onSetAppListSearchHidden,
-                onSetSwipeUpOpensList = actionsB.onSetSwipeUpOpensList,
                 quickLaunchLeftLabel = quickLaunchLeftKey?.let { key ->
                     appsByKey[key]?.let { nameOverrides[it.key] ?: it.label }
+                        ?: key.substringBefore('/')
                 },
                 quickLaunchRightLabel = quickLaunchRightKey?.let { key ->
                     appsByKey[key]?.let { nameOverrides[it.key] ?: it.label }
+                        ?: key.substringBefore('/')
                 },
                 onOpenSlotPicker = actionsB.onOpenSlotPicker,
                 quickLaunchLeftAction = quickLaunchLeftAction,
                 onSetQuickLaunchLeftAction = actionsB.onSetQuickLaunchLeftAction,
                 quickLaunchRightAction = quickLaunchRightAction,
                 onSetQuickLaunchRightAction = actionsB.onSetQuickLaunchRightAction,
-                cornerButtonLabel = when (cornerButtonKey) {
+                cornerButtonLabel = when (val key = cornerButtonKey) {
                     null -> null
                     EntryKeys.SEARCH -> stringResource(R.string.settings_corner_search)
-                    else -> appsByKey[cornerButtonKey]?.let { nameOverrides[it.key] ?: it.label }
+                    else -> appsByKey[key]?.let { nameOverrides[it.key] ?: it.label }
+                        ?: key.substringBefore('/')
                 },
-                cornerSwipeLabel = when (cornerSwipeKey) {
+                cornerSwipeLabel = when (val key = cornerSwipeKey) {
                     null -> null
                     EntryKeys.SEARCH -> stringResource(R.string.settings_corner_search)
-                    else -> appsByKey[cornerSwipeKey]?.let { nameOverrides[it.key] ?: it.label }
+                    else -> appsByKey[key]?.let { nameOverrides[it.key] ?: it.label }
+                        ?: key.substringBefore('/')
                 },
                 autoKeyboard = autoKeyboard,
                 lastLetterToLine = lastLetterToLine,
@@ -2227,6 +2260,41 @@ fun DelugeNavHost(
                 },
                 onReorder = { keys -> scope.launch { app.prefs.setFolderApps(id, keys) } },
                 onForget = { key -> scope.launch { app.prefs.removeAppFromFolder(id, key) } },
+                onBack = { navController.popBackStack() },
+            )
+        }
+
+        // The two swipe pickers (#194, #225). Their bodies live outside this composable: each
+        // captures seven values, and this function is already at the point where the dex call
+        // that builds its captured-lambda class cannot encode another one.
+        composable("swipeup/picker") {
+            SwipePickerScreen(
+                titleRes = R.string.settings_swipe_up,
+                apps = allApps,
+                selectedKey = swipeUpAction,
+                nameOverrides = nameOverrides,
+                iconSizeDp = iconSizeDp,
+                choices = listOf(
+                    EntryKeys.APP_LIST to R.string.swipe_up_app_list,
+                    EntryKeys.RECENTS to R.string.swipe_up_recents,
+                    EntryKeys.ASSISTANT to R.string.corner_action_assistant,
+                ),
+                onStore = { key -> scope.launch { app.prefs.setSwipeUpAction(key) } },
+                onPickApp = { key -> scope.launch { app.prefs.setSwipeUpAction(key) } },
+                onBack = { navController.popBackStack() },
+            )
+        }
+
+        composable("swipedown/picker") {
+            SwipePickerScreen(
+                titleRes = R.string.settings_swipe_down,
+                apps = allApps,
+                selectedKey = swipeDownAction,
+                nameOverrides = nameOverrides,
+                iconSizeDp = iconSizeDp,
+                choices = listOf(EntryKeys.NOTIFICATIONS to R.string.swipe_down_notifications),
+                onStore = { key -> scope.launch { app.prefs.setSwipeDownAction(key) } },
+                onPickApp = { key -> scope.launch { app.prefs.setSwipeDownAction(key) } },
                 onBack = { navController.popBackStack() },
             )
         }
@@ -3147,3 +3215,78 @@ private fun isDefaultHome(context: Context): Boolean = runCatching {
             ?.activityInfo?.packageName == context.packageName
     }
 }.getOrDefault(false)
+
+/**
+ * What the "swipe up" and "swipe down" rows say they will do.
+ *
+ * The three built-in choices are the same words the picker lists, so a row and its picker can
+ * never disagree; an app shows the name the list shows it under, which a rename has to follow.
+ */
+/**
+ * The word for a built-in swipe choice, or null when [action] is an app (or nothing).
+ *
+ * Every sentinel either picker can store belongs here: a missing case falls through to
+ * the app lookup, finds nothing, and the settings row reads as "none" while the gesture
+ * it runs is the built-in — exactly the way "open notifications" drew as None (#225).
+ * A top-level function so the mapping can be tested without a composition behind it.
+ */
+internal fun swipeBuiltinLabelRes(action: String?): Int? = when (action) {
+    EntryKeys.APP_LIST -> R.string.swipe_up_app_list
+    EntryKeys.RECENTS -> R.string.swipe_up_recents
+    EntryKeys.ASSISTANT -> R.string.corner_action_assistant
+    EntryKeys.NOTIFICATIONS -> R.string.swipe_down_notifications
+    else -> null
+}
+
+@Composable
+private fun swipeActionLabel(
+    action: String?,
+    appsByKey: Map<String, AppInfo>,
+    nameOverrides: Map<String, String>,
+): String? {
+    if (action == null) return null
+    swipeBuiltinLabelRes(action)?.let { return stringResource(it) }
+    // Bound but gone (uninstalled, or a key an old backup carried): name the package
+    // rather than reading as "none" beside a gesture that still fires at it.
+    return appsByKey[action]?.let { nameOverrides[it.key] ?: it.label }
+        ?: action.substringBefore('/')
+}
+
+/**
+ * One of the two swipe pickers: the built-in choices above the apps.
+ *
+ * Its own composable rather than a lambda inside [DelugeNavHost] because that function already
+ * captures more values than the dex call building it can encode — see the note on the routes.
+ * Whether a stored key is an app or a built-in word is decided by the caller's two callbacks,
+ * so nothing here needs to know how prefs are written.
+ */
+@Composable
+private fun SwipePickerScreen(
+    @StringRes titleRes: Int,
+    apps: List<AppInfo>,
+    selectedKey: String?,
+    nameOverrides: Map<String, String>,
+    iconSizeDp: Int,
+    choices: List<Pair<String, Int>>,
+    onStore: (String) -> Unit,
+    onPickApp: (String?) -> Unit,
+    onBack: () -> Unit,
+) {
+    AppPickerScreen(
+        title = stringResource(titleRes),
+        allApps = apps.filter { it.kind == EntryKind.APP },
+        selectedKey = selectedKey,
+        nameOverrides = nameOverrides,
+        iconSizeDp = iconSizeDp,
+        extraChoices = choices.map { (key, res) -> key to stringResource(res) },
+        onPickExtra = { key ->
+            onStore(key)
+            onBack()
+        },
+        onPick = { picked ->
+            onPickApp(picked?.key)
+            onBack()
+        },
+        onBack = onBack,
+    )
+}

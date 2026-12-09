@@ -79,12 +79,10 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.ButtonDefaults
@@ -171,6 +169,7 @@ import dev.delugelauncher.ui.common.AppIcon
 import dev.delugelauncher.ui.common.swipeForShortcuts
 import dev.delugelauncher.ui.common.AppShortcutMenu
 import dev.delugelauncher.ui.common.FreezeActions
+import dev.delugelauncher.ui.common.FolderEditDialog
 import dev.delugelauncher.ui.common.FreezeMenuItems
 import dev.delugelauncher.ui.common.LocalNetworkActions
 import dev.delugelauncher.ui.common.NetworkMenuItems
@@ -458,6 +457,8 @@ fun HomeScreen(
     val twoColumnLabels = rememberTwoColumnLabels()
     val widgetHeightAuto by (context.applicationContext as DelugeApp).prefs.widgetHeightAuto
         .collectAsState(initial = false)
+    val oneFolderOpen by (context.applicationContext as DelugeApp).prefs.oneFolderOpen
+        .collectAsState(initial = false)
 
     var backgroundMenu by remember { mutableStateOf(false) }
     var backgroundMenuOffset by remember { mutableStateOf(DpOffset.Zero) }
@@ -656,6 +657,9 @@ fun HomeScreen(
     }
 
     val peekPullPx = with(density) { 30.dp.toPx() }
+    // Shorter than a deep pull: the list opens under the finger and can be abandoned part
+    // way, but an app launch is a commitment made by releasing.
+    val swipeUpActionPx = with(density) { 120.dp.toPx() }
     val deepPullPx = with(density) { 200.dp.toPx() }
     val quickLaunchPx = with(density) { 80.dp.toPx() }
     var rawPullDown by remember { mutableFloatStateOf(0f) }
@@ -784,6 +788,9 @@ fun HomeScreen(
     // Back to the top on HOME, for the same reason the app list closes on it: the home screen
     // you get back is the one you arranged, not the one you last dragged out of the way.
     LaunchedEffect(homeIntentTick) {
+        // HOME closes an open folder the same way BACK does. It used to only scroll the
+        // stack back to the top, which left the drawer the phone came back to open.
+        if (homeIntentTick > 0 && expandedFolders.isNotEmpty()) expandedFolders = emptySet()
         if (homeIntentTick > 0 && offsetY.value != 0f) {
             offsetY.animateTo(
                 targetValue = 0f,
@@ -924,6 +931,12 @@ fun HomeScreen(
                     if (swipeUpOpensAppList && delta < 0f && offsetY.value <= minOffset + 2f) {
                         rawPullUp -= delta
                         onSwipeUpDrag(rawPullUp, -delta)
+                    } else if (delta < 0f && offsetY.value <= minOffset + 2f) {
+                        // Measured, not shown: an app or the recents screen cannot come in
+                        // under the finger the way the list does, but the release still has
+                        // to know how far the push went (#194). Nothing else reads this
+                        // when the list is not what opens.
+                        rawPullUp -= delta
                     }
                     val generation = dragGeneration
                     scope.launch {
@@ -941,6 +954,16 @@ fun HomeScreen(
                         onExpandShade()
                     }
                     if (swipeUpOpensAppList && rawPullUp > 0f) onSwipeUpEnd(velocity)
+                    // The same release signal, for a push that is not the list: an app, the
+                    // recents screen or the assistant has nothing to show part of the way
+                    // in, so it fires once on release, at its own threshold — a launch is a
+                    // commitment made by releasing rather than something shown on the way.
+                    // A fast short flick counts too, the way the status-bar peek does.
+                    if (!swipeUpOpensAppList &&
+                        (rawPullUp > swipeUpActionPx || (rawPullUp > peekPullPx && velocity < -1200f))
+                    ) {
+                        onSwipeUpEnd(velocity)
+                    }
                     rawPullDown = 0f
                     rawPullUp = 0f
                     pullActionFired = false
@@ -1035,6 +1058,10 @@ fun HomeScreen(
                 if (editMode) return@pointerInput
                 val doubleTap = onDoubleTapBackground
                 detectTapGestures(
+                    // Bare wallpaper closes an open folder, the third way out of it beside
+                    // BACK and HOME. Only when one is open, so an ordinary tap on the
+                    // wallpaper keeps doing nothing.
+                    onTap = { if (expandedFolders.isNotEmpty()) expandedFolders = emptySet() },
                     onLongPress = { offset ->
                         backgroundMenuOffset = with(density) { DpOffset(offset.x.toDp(), offset.y.toDp()) }
                         backgroundMenu = true
@@ -1526,11 +1553,11 @@ fun HomeScreen(
                                 { folderMenuFor = null; remove(item.folder) }
                             },
                             onToggleExpanded = {
-                                expandedFolders = if (item.folder.id in expandedFolders) {
-                                    expandedFolders - item.folder.id
-                                } else {
-                                    expandedFolders + item.folder.id
-                                }
+                                expandedFolders = toggledExpanded(
+                                    expandedFolders,
+                                    item.folder.id,
+                                    oneFolderOpen,
+                                )
                             },
                             onExpandedContentBottom = { bottomWindowPx ->
                                 // A folder near the bottom of the screen would otherwise hang
@@ -1794,8 +1821,10 @@ fun HomeScreen(
             onConfirm = { name -> onRenameFolder(folder, name); folderRenameFor = null },
             onChangeIcon = { name ->
                 // Picking an icon leaves this dialog for another screen, taking the half-typed
-                // name with it unless it is saved on the way out.
-                if (name.isNotBlank() && name.trim() != folder.name) onRenameFolder(folder, name.trim())
+                // name with it unless it is saved on the way out. A blank name is saved too:
+                // saving from the confirm button already accepts it (an empty name is a
+                // choice), so the two exits cannot disagree about a cleared field.
+                if (name.trim() != folder.name) onRenameFolder(folder, name.trim())
                 onChangeFolderIcon(folder)
                 folderRenameFor = null
             },
@@ -3027,7 +3056,24 @@ private val MAX_CONTENT_WIDTH = 600.dp
 private const val BOTTOM_ROOM_ROWS = 3
 
 /** How much of the bottom of the home screen always answers the quick-launch swipes. */
-private const val QUICK_LAUNCH_BOTTOM_FRACTION = 0.2f
+internal const val QUICK_LAUNCH_BOTTOM_FRACTION = 0.2f
+
+/**
+ * The expanded-folder set after one folder is tapped. Closing always just removes;
+ * opening adds — or, with one-folder-at-a-time on, replaces: the tapped folder is then
+ * the only one open.
+ */
+internal fun toggledExpanded(
+    current: Set<String>,
+    folderId: String,
+    oneAtATime: Boolean,
+): Set<String> = if (folderId in current) {
+    current - folderId
+} else if (oneAtATime) {
+    setOf(folderId)
+} else {
+    current + folderId
+}
 
 /**
  * How many times further sideways than up-and-down a drag must be before the quick-launch
@@ -3244,40 +3290,6 @@ private fun FolderContentsDialog(
             }
         }
     }
-}
-
-/** Folders get the same treatment as apps: their own name and their own icon. */
-@Composable
-private fun FolderEditDialog(
-    currentName: String,
-    hasCustomIcon: Boolean,
-    onConfirm: (String) -> Unit,
-    /** Receives whatever is typed, because picking an icon navigates away from this dialog. */
-    onChangeIcon: (String) -> Unit,
-    onResetIcon: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var text by remember { mutableStateOf(currentName) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.action_edit_icon_and_name)) },
-        text = {
-            Column {
-                OutlinedTextField(value = text, onValueChange = { text = it }, label = { Text(stringResource(R.string.home_folder_name_label)) })
-                Spacer(Modifier.height(8.dp))
-                TextButton(onClick = { onChangeIcon(text) }) { Text(stringResource(R.string.action_change_icon)) }
-                if (hasCustomIcon) {
-                    TextButton(onClick = onResetIcon) { Text(stringResource(R.string.home_folder_use_previews)) }
-                }
-            }
-        },
-        confirmButton = {
-            // An empty name is a choice, not a mistake: the folder then shows only its
-            // preview icon. Trimmed either way, so a field full of spaces clears it.
-            TextButton(onClick = { onConfirm(text.trim()) }) { Text(stringResource(R.string.action_save)) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
-    )
 }
 
 /** A notification preview follows the theme unless the owner picked a colour for it. */

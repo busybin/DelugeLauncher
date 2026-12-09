@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
@@ -31,9 +32,11 @@ import androidx.compose.ui.unit.Dp
 import dev.delugelauncher.data.EdgeSide
 import dev.delugelauncher.data.HapticFeedback
 import dev.delugelauncher.service.HapticUtil
+import dev.delugelauncher.widget.HostedWidgets
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** How far the strip may be dragged inward before the pull stops growing. */
 /**
@@ -111,8 +114,12 @@ fun EdgeTouchZone(
     followPastEnds: Boolean = false,
     /** How much of the very edge is left to the system's own gestures. */
     insetDp: Dp,
+    /** Bottom slice owned by the home screen's quick-launch and swipe-up gestures. */
+    bottomKeepOut: Dp = 0.dp,
     hapticFeedback: HapticFeedback,
     state: ScrubState,
+    /** Widgets the strip may lie over, so a tap on one of them can be passed on. */
+    widgets: HostedWidgets? = null,
     /** Whether the app list is already showing, so a tap on the strip knows which it is. */
     listOpen: Boolean,
     onOpen: () -> Unit,
@@ -145,6 +152,7 @@ fun EdgeTouchZone(
     val currentDoubleTap by rememberUpdatedState(onDoubleTap)
     val currentDismiss by rememberUpdatedState(onDismiss)
     val currentListOpen by rememberUpdatedState(listOpen)
+    val currentWidgets by rememberUpdatedState(widgets)
     val currentExclusion by rememberUpdatedState(exclusion)
     // The gesture handler outlives this composition, and the list publishes a fresh hit test
     // whenever it lays out.
@@ -152,6 +160,8 @@ fun EdgeTouchZone(
     // Where this zone sits in the root, so a press can be tested against the exclusion in
     // the same space the button reported itself in.
     var zoneOrigin by remember { mutableStateOf(Offset.Zero) }
+    // Touches arrive in the zone's own coordinates while widgets are placed in the window's.
+    val zoneCoordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
 
     Box(
         modifier = modifier
@@ -179,10 +189,70 @@ fun EdgeTouchZone(
                     if (currentExclusion?.contains(zoneOrigin + down.position) == true) {
                         return@awaitEachGesture
                     }
+                    // The bottom strip belongs to the home screen's quick-launch and swipe-up
+                    // gestures. Taking it here as well made a diagonal swipe open the list and
+                    // an upward one turn into a scrub, with no way to tell them apart later.
+                    val windowY = zoneCoordinates[0]?.localToWindow(down.position)?.y
+                        ?: (zoneOrigin.y + down.position.y)
+                    if (bottomKeepOut > 0.dp &&
+                        windowY >= view.height - bottomKeepOut.value * density
+                    ) {
+                        return@awaitEachGesture
+                    }
                     down.consume()
                     // Read before onOpen changes it: a tap that opened the list must not
                     // also be read as a tap on an open one.
                     val openAtDown = currentListOpen
+
+                    // Over a widget the touch is held back until it has said which it is.
+                    // Let go where it landed and it was meant for the widget, which gets it as
+                    // a tap while the strip does nothing at all. Travel, or stay down for as
+                    // long as a long-press takes, and it is the strip's from here on.
+                    // Only with the list shut: open, the home screen is behind it but is not
+                    // what is being touched.
+                    var heldTo = down.position
+                    var lifted = false
+                    var travelled = false
+                    val widget = if (openAtDown) {
+                        null
+                    } else {
+                        zoneCoordinates[0]?.takeIf { it.isAttached }
+                            ?.let { currentWidgets?.at(it.localToWindow(down.position)) }
+                    }
+                    if (widget != null) {
+                        var upTime = down.uptimeMillis
+                        var gone = false
+                        // One wait for the whole hold, not a restarted await that loses events.
+                        val verdict = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                            var seen = HeldTouch.WAITING
+                            while (seen == HeldTouch.WAITING) {
+                                val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id }
+                                if (change == null) {
+                                    gone = true
+                                    break
+                                }
+                                heldTo = change.position
+                                upTime = change.uptimeMillis
+                                lifted = !change.pressed
+                                seen = heldTouch(
+                                    pressed = change.pressed,
+                                    travelPx = (change.position - down.position).getDistance(),
+                                    slopPx = viewConfiguration.touchSlop,
+                                )
+                                change.consume()
+                            }
+                            seen
+                        }
+                        if (gone) return@awaitEachGesture
+                        if (verdict == HeldTouch.TAP) {
+                            widget.deliver(down.uptimeMillis, upTime)
+                            return@awaitEachGesture
+                        }
+                        // A flick whose last event both crossed the slop and lifted is still
+                        // the strip's, placed where it got to and never a tap toward a double.
+                        travelled = verdict == HeldTouch.SCRUB
+                    }
+
                     state.begin(side)
                     onOpen()
 
@@ -248,6 +318,7 @@ fun EdgeTouchZone(
                                     inward.coerceIn(0f, MAX_PULL_DP * density),
                                     lastLetter,
                                     shiftPx = shiftPx,
+                                    letterPos = lastIndex,
                                 )
                                 // The list itself owns the hit test: it is the only thing
                                 // that knows where its rows ended up.
@@ -305,6 +376,7 @@ fun EdgeTouchZone(
                             if (enteredBand && !armedToClose) letters.getOrNull(index) else null,
                             shiftPx = shiftPx,
                             atEnd = atEnd,
+                            letterPos = if (enteredBand && !armedToClose) index else -1,
                         )
                     }
 
@@ -339,11 +411,32 @@ fun EdgeTouchZone(
                         holdJob = null
                         state.holdScroll(false)
                     }
+                    // Held back over a widget and then dragged: catch up with the finger.
+                    if (travelled) {
+                        moved = true
+                        state.markScrubbing()
+                        restAt = heldTo
+                        report(heldTo.x, heldTo.y)
+                    }
                     armHold()
-                    while (true) {
+                    // A flick that ended during the hold has no more events coming; what is
+                    // left of it is the letting go.
+                    while (!lifted) {
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!change.pressed) break
+                        if (!change.pressed) {
+                            // A flick can end in the very event that crossed the slop. Without
+                            // this, the strip reads it as a tap — and a tap soon after another
+                            // one is the double-tap that locks the screen.
+                            if (!moved &&
+                                (change.position - down.position).getDistance() > viewConfiguration.touchSlop
+                            ) {
+                                moved = true
+                                state.markScrubbing()
+                                report(change.position.x, change.position.y)
+                            }
+                            break
+                        }
                         if ((change.position - restAt).getDistance() > HOLD_SLOP_DP * density) {
                             // Moved on: this is a scrub again, not a rest. The clock restarts
                             // from here rather than from where the finger first landed.
@@ -369,14 +462,17 @@ fun EdgeTouchZone(
                     // was over a moment ago is opening the wrong app.
                     state.refreshHover()
                     val releasedOn = state.hoverKey
-                    val effect = if (releaseToLaunch) {
-                        releaseEffect(state.onApps, releasedOn)
-                    } else {
-                        ReleaseEffect.PARK
-                    }
+                    val effect = releaseEffectOnStrip(
+                        releaseToLaunch = releaseToLaunch,
+                        onApps = state.onApps,
+                        releasedOn = releasedOn,
+                        onSettingsMark = (releaseToLaunch && state.settingsMark?.invoke() == true) ||
+                            onSettingsMarkCell(letters, state.placement?.letterPos ?: -1),
+                    )
                     scope.launch { state.release() }
                     when (effect) {
                         ReleaseEffect.LAUNCH -> currentReleaseToLaunch(releasedOn!!)
+                        ReleaseEffect.SETTINGS -> state.openSettings?.invoke()
                         ReleaseEffect.DISMISS -> currentDismiss()
                         ReleaseEffect.PARK -> Unit
                     }
@@ -425,6 +521,22 @@ fun EdgeTouchZone(
             }
             // On the same node as the gesture above, so a press tests against the exclusion
             // in the same coordinates it arrives in — not the padded outer box.
-            .onGloballyPositioned { zoneOrigin = it.positionInRoot() },
+            .onGloballyPositioned {
+                zoneOrigin = it.positionInRoot()
+                zoneCoordinates[0] = it
+            },
     )
+}
+
+/** What a touch that came down on a widget under the strip has turned out to be. */
+internal enum class HeldTouch { WAITING, TAP, SCRUB }
+
+/**
+ * Travel is asked before the lift, so a flick whose last event is also its letting go is still
+ * the strip's, as it was before widgets were given their taps.
+ */
+internal fun heldTouch(pressed: Boolean, travelPx: Float, slopPx: Float): HeldTouch = when {
+    travelPx > slopPx -> HeldTouch.SCRUB
+    !pressed -> HeldTouch.TAP
+    else -> HeldTouch.WAITING
 }

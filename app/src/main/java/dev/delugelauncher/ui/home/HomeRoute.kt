@@ -119,6 +119,7 @@ import dev.delugelauncher.media.NotificationPreviewBus
 import dev.delugelauncher.media.NowPlayingBus
 import dev.delugelauncher.media.openNowPlayingApp
 import dev.delugelauncher.media.isListenerEnabled
+import dev.delugelauncher.service.DelugeAccessibilityService
 import dev.delugelauncher.service.SystemUi
 import dev.delugelauncher.ui.applist.AppListModel
 import dev.delugelauncher.ui.applist.AppListScreen
@@ -137,6 +138,7 @@ import dev.delugelauncher.ui.common.rememberUninstallGuard
 import dev.delugelauncher.ui.common.ScreenshotDisguise
 import dev.delugelauncher.ui.applist.buildAppListModel
 import dev.delugelauncher.ui.applist.edgeZoneWidth
+import dev.delugelauncher.ui.applist.stripLetters
 import dev.delugelauncher.data.Pinyin
 import dev.delugelauncher.ui.common.BrickWarning
 import dev.delugelauncher.ui.common.BrickWarningHolder
@@ -576,16 +578,6 @@ fun HomeRoute(
                 Toast.LENGTH_SHORT,
             ).show()
         }
-    }
-
-    /**
-     * A deep pull down: the launcher's panel when it is set up, the system shade otherwise.
-     *
-     * The panel needs no accessibility grant of its own, so on a phone where the shade pull
-     * was never made to work it is also the only one of the two that answers.
-     */
-    fun expandShadeOrPanel() {
-        if (notificationPanelEnabled) onNavigate("notifications") else expandShade()
     }
 
     fun resolveCameraIntent(): Intent? = runCatching {
@@ -1326,6 +1318,27 @@ fun HomeRoute(
         return actuallyLaunch(entry)
     }
 
+    /**
+     * A deep pull down: the launcher's panel when it is set up, the system shade otherwise.
+     *
+     * The panel needs no accessibility grant of its own, so on a phone where the shade pull
+     * was never made to work it is also the only one of the two that answers.
+     */
+    fun expandShadeOrPanel() {
+        val action = settings.swipeDownAction
+        // The notifications keep their own two ways in; everything else runs through one
+        // lookup, so a pull set to an app opens it the way any row would (#225).
+        if (action == EntryKeys.NOTIFICATIONS) {
+            if (notificationPanelEnabled) onNavigate("notifications") else expandShade()
+        } else if (action != null) {
+            when (runBuiltInGestureAction(context, action)) {
+                GestureActionResult.HANDLED -> Unit
+                GestureActionResult.NOT_BUILT_IN -> appsByKey[action]?.let { launchEntry(it) }
+            }
+        }
+        // A pull told to do nothing says nothing: the gesture is the answer, not a toast.
+    }
+
     LaunchedEffect(settings.azStripSide) { scrub.syncRestingSide(settings.azStripSide) }
 
     // BACK on the home screen must do nothing whatsoever.
@@ -1423,8 +1436,16 @@ fun HomeRoute(
             CornerAction.LOCK -> lockOrExplain()
             // The list's own two verbs, run off the main thread by the manager: this is
             // several shell commands per app, and the button must not wait for them.
-            CornerAction.FREEZE_ALL -> if (freezeUsable) runFreezeAll()
-            CornerAction.UNFREEZE_ALL -> if (freezeUsable) runUnfreezeAll()
+            CornerAction.FREEZE_ALL -> if (freezeUsable) {
+                runFreezeAll()
+            } else {
+                Toast.makeText(context, R.string.freeze_needs_access, Toast.LENGTH_SHORT).show()
+            }
+            CornerAction.UNFREEZE_ALL -> if (freezeUsable) {
+                runUnfreezeAll()
+            } else {
+                Toast.makeText(context, R.string.freeze_needs_access, Toast.LENGTH_SHORT).show()
+            }
             CornerAction.DO_NOTHING -> Unit
         }
     }
@@ -1717,20 +1738,7 @@ fun HomeRoute(
                 onCornerAction = { performCornerAction(it) },
                 onCornerSwipeAction = { performCornerSwipeAction(it) },
                 onCornerBoundsChanged = { bounds ->
-                    // A 0.5px dead zone like the favorites': every layout hands over a new
-                    // Rect object, and exact comparison would bounce the strip's band — and
-                    // through it this callback — on rounding dust. Null clears the button.
-                    val target = bounds ?: run {
-                        cornerBounds = null
-                        return@HomeScreen
-                    }
-                    val current = cornerBounds
-                    val moved = current == null ||
-                        kotlin.math.abs(current.left - target.left) > 0.5f ||
-                        kotlin.math.abs(current.top - target.top) > 0.5f ||
-                        kotlin.math.abs(current.right - target.right) > 0.5f ||
-                        kotlin.math.abs(current.bottom - target.bottom) > 0.5f
-                    if (moved) cornerBounds = target
+                    cornerBounds = boundsMoved(cornerBounds, bounds)
                 },
                 onCornerOwnershipChanged = { owned ->
                     // Only on transitions: the home drag's own start also reports false,
@@ -1956,6 +1964,13 @@ fun HomeRoute(
                 },
                 onSwipeUpEnd = { velocity ->
                     if (cornerOwnsGesture) return@HomeScreen
+                    // A push that is not the list runs its choice and stops: none of the
+                    // list-opening work below belongs to it. The list is only ever opened by
+                    // this when the setting says so, so an unset action ends the gesture here.
+                    if (runSwipeUpChoice(context, settings.swipeUpAction, appsByKey, ::launchEntry)) {
+                        return@HomeScreen
+                    }
+                    if (!settings.swipeUpOpensAppList) return@HomeScreen
                     // Read now: the coroutine below runs after the animation, by which time
                     // this flag is long reset — checking it there would always see false and
                     // focus search even when the finger had been scrolling the list.
@@ -2211,26 +2226,25 @@ fun HomeRoute(
         // the two were drawn on top of each other.
         // Sideways the strip is worth the room it takes; upright the same setting can be too
         // much, so a phone in a car mount can have it there without carrying it everywhere.
-        val showIdleStripNow = when {
-            appListVisible -> false
-            bandEditMode -> true
-            homeEditMode -> false
-            else -> stripAlwaysVisible
-        }
-        if (showIdleStripNow) {
-            IdleStrips(
-                stripSide = settings.azStripSide,
-                letters = listModel.letters,
-                band = band,
-                style = settings.scrubStyle,
-                ripple = settings.rippleParams,
-                cornerBounds = cornerBounds,
-                cornerButtonOnScreen = cornerButtonOnScreen,
-                viewportWidthPx = viewportWidthPx,
-                viewportHeightPx = viewportHeightPx,
-                stripMarginPx = stripMarginPx,
-            )
-        }
+        // One computation for the idle strip, the band editor and the touch zones alike:
+        // every reader of the strip's letters must count the same cells.
+        val stripLettersNow = listModel.stripLetters(settings.showSettingsRow)
+        IdleStrips(
+            appListVisible = appListVisible,
+            bandEditMode = bandEditMode,
+            homeEditMode = homeEditMode,
+            stripAlwaysVisible = stripAlwaysVisible,
+            stripSide = settings.azStripSide,
+            letters = stripLettersNow,
+            band = band,
+            style = settings.scrubStyle,
+            ripple = settings.rippleParams,
+            cornerBounds = cornerBounds,
+            cornerButtonOnScreen = cornerButtonOnScreen,
+            viewportWidthPx = viewportWidthPx,
+            viewportHeightPx = viewportHeightPx,
+            stripMarginPx = stripMarginPx,
+        )
 
         // Only ever on a home screen that is being looked at, and never over the app list:
         // this is the one card that asks for something the user has to leave the screen to
@@ -2309,7 +2323,7 @@ fun HomeRoute(
                 band = liveBand ?: band,
                 side = scrub.side,
                 viewportHeightPx = viewportHeightPx,
-                letters = listModel.letters,
+                letters = stripLettersNow,
                 onBandChange = { liveBand = it },
                 // Stays open rather than exiting: dropping the stored range hands the
                 // strip back to the favorites, and the point of a reset is watching it land
@@ -2325,8 +2339,9 @@ fun HomeRoute(
         // 64 KB method limit.
         if (!homeEditMode && !bandEditMode && appListQuery.isEmpty()) {
             HomeEdgeZones(
+                app = app,
                 settings = settings,
-                letters = listModel.letters,
+                letters = stripLettersNow,
                 band = band,
                 appListVisible = appListVisible,
                 cornerBounds = cornerBounds,
@@ -2355,6 +2370,7 @@ fun HomeRoute(
  */
 @Composable
 private fun BoxScope.HomeEdgeZones(
+    app: DelugeApp,
     settings: HomeSettings,
     letters: List<String>,
     band: ScrubBand,
@@ -2380,6 +2396,11 @@ private fun BoxScope.HomeEdgeZones(
             EdgeSide.NONE -> emptyList()
         }
     }
+    // The same bottom slice HomeScreen reserves for quick-launch and swipe-up, so a
+    // diagonal swipe starting in it is never claimed by the edge zone first.
+    val bottomKeepOutDp = with(LocalDensity.current) {
+        (LocalView.current.height * QUICK_LAUNCH_BOTTOM_FRACTION).toDp()
+    }
     sides.forEach { side ->
         EdgeTouchZone(
             side = side,
@@ -2392,6 +2413,8 @@ private fun BoxScope.HomeEdgeZones(
             // one that lights.
             band = band,
             bandOnly = settings.edgeZoneBandOnly,
+            bottomKeepOut = bottomKeepOutDp,
+            widgets = app.hostedWidgets,
             holdScroll = settings.holdScroll,
             followPastEnds = settings.stripFollowsPastEnds,
             releaseToLaunch = settings.releaseToLaunch,
@@ -2432,6 +2455,10 @@ private fun iconPickerRoute(key: String) = "iconpicker/" + Uri.encode(key)
  */
 @Composable
 private fun BoxScope.IdleStrips(
+    appListVisible: Boolean,
+    bandEditMode: Boolean,
+    homeEditMode: Boolean,
+    stripAlwaysVisible: Boolean,
     stripSide: AzStripSide,
     letters: List<String>,
     band: ScrubBand,
@@ -2443,6 +2470,14 @@ private fun BoxScope.IdleStrips(
     viewportHeightPx: Int,
     stripMarginPx: Float,
 ) {
+    // Decided here rather than in HomeRoute, whose own method body is at the JVM size limit.
+    val show = when {
+        appListVisible -> false
+        bandEditMode -> true
+        homeEditMode -> false
+        else -> stripAlwaysVisible
+    }
+    if (!show) return
     // One span per side: a corner button only has to be kept clear of the strip that shares
     // its half of the screen, so both answers are worked out once here.
     fun covered(onLeft: Boolean) = ScrubberGeometry.coveredSpan(
@@ -2521,6 +2556,9 @@ data class HomeSettings(
     val widgetOffsetXDp: Int,
     val edgeZoneWidthDp: Int,
     val swipeUpOpensAppList: Boolean,
+    /** What swiping up does besides the list (#194), and what swiping down does at all (#225). */
+    val swipeUpAction: String? = null,
+    val swipeDownAction: String? = EntryKeys.NOTIFICATIONS,
     val appListSearch: Boolean,
     val appListSearchBottom: Boolean,
     val sectionTopPercent: Int,
@@ -2891,4 +2929,88 @@ private fun rememberAppListModels(
         }
     }
     return listModel to searchModel
+}
+
+/** Whether [runBuiltInGestureAction] did the job, or the caller has to. */
+private enum class GestureActionResult { HANDLED, NOT_BUILT_IN }
+
+/**
+ * The swipe actions that need nothing from the home screen: the recents screen and the voice
+ * assistant.
+ *
+ * A top-level function because HomeRoute's body is at the JVM's 64 KB per-method limit and
+ * anything inline there fails the class file with "Method too large". The app case is left to
+ * the caller, which is the only part that needs this screen's own state.
+ */
+private fun runBuiltInGestureAction(context: Context, action: String): GestureActionResult =
+    when (action) {
+        EntryKeys.RECENTS -> {
+            if (!DelugeAccessibilityService.openRecents()) {
+                Toast.makeText(
+                    context,
+                    context.getString(R.string.swipe_recents_needs_accessibility),
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+            GestureActionResult.HANDLED
+        }
+        EntryKeys.ASSISTANT -> {
+            if (!SystemUi.startVoiceAssistant(context)) {
+                Toast.makeText(
+                    context,
+                    context.getString(R.string.corner_assistant_missing),
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+            GestureActionResult.HANDLED
+        }
+        // Both are the gesture's own paths, not actions: reaching here with one means the
+        // setting changed under the gesture.
+        EntryKeys.APP_LIST, EntryKeys.NOTHING -> GestureActionResult.HANDLED
+        else -> GestureActionResult.NOT_BUILT_IN
+    }
+
+/**
+ * The new corner bounds, or the old ones when the change is only rounding dust.
+ *
+ * Every layout hands over a fresh [Rect], so an exact comparison would bounce the strip's
+ * band — and through it the callback that reports it — on sub-pixel differences. A 0.5px
+ * dead zone, the same one the favorites row uses. Null clears the button.
+ *
+ * Top-level because HomeRoute's body is at the JVM's 64 KB per-method limit.
+ */
+private fun boundsMoved(
+    current: androidx.compose.ui.geometry.Rect?,
+    bounds: androidx.compose.ui.geometry.Rect?,
+): androidx.compose.ui.geometry.Rect? {
+    if (bounds == null) return null
+    if (current == null) return bounds
+    val moved = kotlin.math.abs(current.left - bounds.left) > 0.5f ||
+        kotlin.math.abs(current.top - bounds.top) > 0.5f ||
+        kotlin.math.abs(current.right - bounds.right) > 0.5f ||
+        kotlin.math.abs(current.bottom - bounds.bottom) > 0.5f
+    return if (moved) bounds else current
+}
+
+/**
+ * Runs a push up that is not the app list (#194); true when it did, false for the list.
+ *
+ * Everything it needs is handed in, so it holds no reference to the composable's scope — and
+ * it is top-level for the same reason [boundsMoved] is: HomeRoute's own body is at the JVM's
+ * 64 KB per-method limit, so a lambda per choice would not compile there.
+ */
+private fun runSwipeUpChoice(
+    context: Context,
+    action: String?,
+    appsByKey: Map<String, AppInfo>,
+    launch: (AppInfo) -> Unit,
+): Boolean {
+    // Null and the app list are the screen's own work; "nothing" is answered without a word.
+    if (action == null || action == EntryKeys.APP_LIST) return false
+    if (action == EntryKeys.NOTHING) return true
+    when (runBuiltInGestureAction(context, action)) {
+        GestureActionResult.HANDLED -> Unit
+        GestureActionResult.NOT_BUILT_IN -> appsByKey[action]?.let(launch)
+    }
+    return true
 }

@@ -498,7 +498,9 @@ private fun RuleEditor(
                 }
             }
 
-            item {
+            // A folder has no launch to count: opening it is not an app launch, so the
+            // limit was shown, set and silently ignored. Only offer it for app tokens.
+            if (favoriteTokens.none { folderIdFromToken(it) != null }) item {
                 Spacer(Modifier.size(8.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),

@@ -126,6 +126,7 @@ import dev.delugelauncher.service.HapticUtil
 import dev.delugelauncher.data.CrashLog
 import dev.delugelauncher.data.Pinyin
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Alignment
@@ -240,6 +241,8 @@ class SettingsScreenModel(
     val appListSearchBottom: Boolean,
     val appListSearchHidden: Boolean,
     val swipeUpOpensList: Boolean,
+    /** The two swipe rows' labels and pickers, bundled so this screen keeps one parameter. */
+    val swipeGestures: SwipeGestureRows = SwipeGestureRows(),
     val alignment: HomeAlignment,
     val appListAlignment: HomeAlignment,
     val iconSide: IconSide,
@@ -323,6 +326,10 @@ class SettingsScreenModel(
     val onSetSectionTopPercent: (Int) -> Unit,
     val closeFolderOnLaunch: Boolean,
     val onSetCloseFolderOnLaunch: (Boolean) -> Unit,
+    val oneFolderOpen: Boolean,
+    val onSetOneFolderOpen: (Boolean) -> Unit,
+    val hideNavBar: Boolean,
+    val onSetHideNavBar: (Boolean) -> Unit,
     val favoritesSource: FavoritesSource,
     val onSetFavoritesSource: (FavoritesSource) -> Unit,
     val frequentCount: Int,
@@ -367,7 +374,6 @@ class SettingsScreenModel(
     val onSetAzStripSide: (AzStripSide) -> Unit,
     val onSetShowAlphabet: (Boolean) -> Unit,
     val onSetSortByUsage: (Boolean) -> Unit,
-    val onSetSwipeUpOpensList: (Boolean) -> Unit,
     val onSetAppListSearch: (Boolean) -> Unit,
     val onSetAppListSearchBottom: (Boolean) -> Unit,
     val onSetAppListSearchHidden: (Boolean) -> Unit,
@@ -741,6 +747,13 @@ fun SettingsScreen(model: SettingsScreenModel) {
                 checked = closeFolderOnLaunch, onCheckedChange = onSetCloseFolderOnLaunch,
             )
         },
+        SettingsEntry(SettingsSection.FOLDERS, stringResource(R.string.settings_one_folder_open), "one folder open at a time") {
+            SwitchRowWithDetail(
+                label = stringResource(R.string.settings_one_folder_open),
+                detail = stringResource(R.string.settings_one_folder_open_detail),
+                checked = oneFolderOpen, onCheckedChange = onSetOneFolderOpen,
+            )
+        },
         SettingsEntry(SettingsSection.FOLDERS, stringResource(R.string.settings_widgets_stacked), "widgets stack all at once") {
             SwitchRowWithDetail(
                 label = stringResource(R.string.settings_widgets_stacked),
@@ -753,6 +766,13 @@ fun SettingsScreen(model: SettingsScreenModel) {
                 label = stringResource(R.string.settings_status_bar),
                 detail = stringResource(R.string.settings_status_bar_detail),
                 onClick = { statusBarDialog = true },
+            )
+        },
+        SettingsEntry(SettingsSection.HOME, stringResource(R.string.settings_hide_nav_bar), "hide navigation bar gesture") {
+            SwitchRowWithDetail(
+                label = stringResource(R.string.settings_hide_nav_bar),
+                detail = stringResource(R.string.settings_hide_nav_bar_detail),
+                checked = hideNavBar, onCheckedChange = onSetHideNavBar,
             )
         },
         SettingsEntry(SettingsSection.HOME, stringResource(R.string.settings_allow_rotation), "landscape rotate") {
@@ -1053,13 +1073,6 @@ fun SettingsScreen(model: SettingsScreenModel) {
                 onValueChange = { sectionPreviewTick++; onSetSectionTopPercent(it.toInt()) },
             )
         },
-        SettingsEntry(SettingsSection.SECTIONS, stringResource(R.string.settings_hide_status_bar_applist), "status bar") {
-            SwitchRow(
-                stringResource(R.string.settings_hide_status_bar_applist),
-                hideStatusBarAppList, onSetHideStatusBarAppList,
-            )
-        },
-
         // ---- Gestures ----
         SettingsEntry(SettingsSection.GESTURES, stringResource(R.string.settings_pinch_resize), "pinch zoom icons size") {
             SwitchRowWithDetail(
@@ -1088,11 +1101,26 @@ fun SettingsScreen(model: SettingsScreenModel) {
                 }
             }
         },
-        SettingsEntry(SettingsSection.GESTURES, stringResource(R.string.settings_swipe_up_list), "swipe gesture open app list") {
-            SwitchRowWithDetail(
-                label = stringResource(R.string.settings_swipe_up_list),
-                detail = stringResource(R.string.settings_swipe_up_list_detail),
-                checked = swipeUpOpensList, onCheckedChange = onSetSwipeUpOpensList,
+        SettingsEntry(
+            SettingsSection.GESTURES,
+            stringResource(R.string.settings_swipe_up),
+            "swipe up gesture app list recents recent apps assistant open",
+        ) {
+            QuickLaunchRow(
+                label = stringResource(R.string.settings_swipe_up),
+                value = swipeGestures.upLabel,
+                onClick = swipeGestures.onOpenUp,
+            )
+        },
+        SettingsEntry(
+            SettingsSection.GESTURES,
+            stringResource(R.string.settings_swipe_down),
+            "swipe down gesture notifications shade app recents assistant",
+        ) {
+            QuickLaunchRow(
+                label = stringResource(R.string.settings_swipe_down),
+                value = swipeGestures.downLabel,
+                onClick = swipeGestures.onOpenDown,
             )
         },
         SettingsEntry(SettingsSection.GESTURES, stringResource(R.string.settings_swipe_shortcuts), "swipe shortcuts") {
@@ -1264,7 +1292,7 @@ fun SettingsScreen(model: SettingsScreenModel) {
             FrozenLookRow(frozenLook, onSetFrozenLook)
         },
         SettingsEntry(
-            SettingsSection.PANEL, stringResource(R.string.settings_notification_access_detail), "permission access",
+            SettingsSection.PANEL, stringResource(R.string.settings_notification_access), "permission access",
             visible = nowPlayingEnabled || notificationBadges || notificationPreview || notificationPanel,
         ) {
             Row(
@@ -1646,8 +1674,8 @@ fun SettingsScreen(model: SettingsScreenModel) {
     ).filter { it.visible }
 
     // What the list below actually draws: the matches while something is typed, the open
-    // card otherwise, and nothing at all on the top menu. Every row shows: there is no
-    // advanced switch to hide behind, and the search still reaches all of them.
+    // card otherwise, and nothing at all on the top menu. Every visible row shows: there is
+    // no advanced switch to hide behind, and the search reaches every row currently shown.
     val entriesToShow = remember(entries, query, openCard) {
         val matching = when {
             query.isNotBlank() -> entries.filter { it.matches(query) }
@@ -3344,9 +3372,11 @@ private fun updateRowState(
     knownVersion: Int,
 ): UpdateRowState = when {
     checking -> UpdateRowState.Checking
+    // A known newer release outlives the latest failed check: the "get it" row must not
+    // disappear just because this start happened while the network was down.
+    knownVersion > BuildConfig.VERSION_CODE -> UpdateRowState.Available(knownVersion)
     result is UpdateResult.Failed ->
         UpdateRowState.Failed(result.reason, result.code, result.blockedBySystem)
-    knownVersion > BuildConfig.VERSION_CODE -> UpdateRowState.Available(knownVersion)
     result is UpdateResult.UpToDate -> UpdateRowState.UpToDate
     else -> UpdateRowState.Idle
 }
@@ -3673,3 +3703,20 @@ private fun NotificationColorDialog(current: Int, onPick: (Int) -> Unit, onDismi
         },
     )
 }
+
+/**
+ * The two swipe rows: what each is set to, and how to change it.
+ *
+ * Bundled rather than passed as four parameters because [SettingsScreen] already takes over a
+ * hundred of them, and the composable R8 synthesises for the call is a constructor whose
+ * parameter count is what decides whether the emitted dex verifies at all. Four more pushed
+ * one such call past the limit and the app died on `VerifyError` before it could draw.
+ */
+@Immutable
+data class SwipeGestureRows(
+    /** The chosen target's name, as the row shows it; null when the gesture does nothing. */
+    val upLabel: String? = null,
+    val downLabel: String? = null,
+    val onOpenUp: () -> Unit = {},
+    val onOpenDown: () -> Unit = {},
+)

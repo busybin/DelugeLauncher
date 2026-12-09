@@ -50,6 +50,14 @@ fun AppPickerScreen(
     onPick: (AppInfo?) -> Unit,
     /** Shown when there is nothing to list — a shortcut picker with none pinned, say. */
     emptyText: String? = null,
+    /**
+     * Choices that are not an app: the app list, the recents screen, the assistant. Listed
+     * above the apps in the order given, each with [onPickExtra]. A gesture that can point
+     * somewhere other than an app needs a row for it, or the only way to say "the app list"
+     * would be to say nothing at all.
+     */
+    extraChoices: List<Pair<String, String>> = emptyList(),
+    onPickExtra: (String) -> Unit = {},
     onBack: () -> Unit,
 ) {
     Scaffold(
@@ -89,6 +97,26 @@ fun AppPickerScreen(
                     RadioButton(selected = selectedKey == null, onClick = { onPick(null) })
                 }
                 HorizontalDivider()
+            }
+
+            items(extraChoices, key = { it.first }) { (key, label) ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onPickExtra(key) }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.weight(1f),
+                    )
+                    RadioButton(selected = selectedKey == key, onClick = { onPickExtra(key) })
+                }
+            }
+            if (extraChoices.isNotEmpty()) {
+                item { HorizontalDivider() }
             }
 
             items(allApps, key = { it.key }) { app ->

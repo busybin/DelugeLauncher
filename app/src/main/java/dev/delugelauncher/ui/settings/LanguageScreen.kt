@@ -124,7 +124,7 @@ fun LanguageScreen(onBack: () -> Unit) {
                     RadioButton(selected = isSelected, onClick = null)
                     Spacer(Modifier.width(16.dp))
                     Text(
-                        text = option.tag?.let { LanguagePrefs.displayName(it) }
+                        text = option.tag?.let { option.label }
                             ?: stringResource(R.string.settings_language_system),
                         style = MaterialTheme.typography.bodyLarge,
                         modifier = Modifier.weight(1f),

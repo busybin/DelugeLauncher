@@ -34,6 +34,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.view.WindowCompat
 import dev.delugelauncher.data.AppFont
 import dev.delugelauncher.data.DevScale
@@ -56,6 +57,9 @@ import dev.delugelauncher.ui.common.LocalLockedApps
 import dev.delugelauncher.ui.theme.DelugeTheme
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -100,6 +104,27 @@ class MainActivity : ComponentActivity() {
      */
     private var desiredStatusBarVisible: Boolean? = null
 
+    /**
+     * The one read of the hide-nav-bar setting, shared by the composition (which collects
+     * it) and [onWindowFocusChanged] (which reads the latest value when focus returns).
+     * Started eagerly in [onCreate] so it is already collecting before the first frame;
+     * a plain mirror field reset to false on recreation could miss the re-ask when focus
+     * returned before the first collection landed.
+     */
+    private var hideNavBarState: StateFlow<Boolean>? = null
+
+    /** Hidden until swiped back in for a moment, the way the status bar is. */
+    private fun applyNavBar(hidden: Boolean) {
+        val controller = WindowInsetsControllerCompat(window, window.decorView)
+        if (hidden) {
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.navigationBars())
+        } else {
+            controller.show(WindowInsetsCompat.Type.navigationBars())
+        }
+    }
+
     /** A peek of 0: the bar is hidden at once rather than faded out. */
     private var hideStatusBarInstantly = false
 
@@ -132,10 +157,20 @@ class MainActivity : ComponentActivity() {
         // person — a phone in a car mount wants it anyway.
         val rotatesByDefault = resources.configuration.smallestScreenWidthDp >= TABLET_WIDTH_DP
         val app = application as DelugeApp
+        val navBarState = app.prefs.hideNavBar.stateIn(
+            lifecycleScope,
+            SharingStarted.Eagerly,
+            false,
+        )
+        hideNavBarState = navBarState
 
         setContent {
             val hideStatusBar by app.prefs.hideStatusBar.collectAsState(initial = false)
             val hideStatusBarAppList by app.prefs.hideStatusBarAppList.collectAsState(initial = false)
+            val hideNavBar by navBarState.collectAsState()
+            LaunchedEffect(hideNavBar) {
+                applyNavBar(hideNavBar)
+            }
             val screenshotMode by app.prefs.screenshotMode.collectAsState(initial = false)
             val devScalePercent by app.prefs.devScalePercent.collectAsState(initial = 100)
             val peekSeconds by app.prefs.statusBarPeekSeconds.collectAsState(initial = 5)
@@ -341,6 +376,8 @@ class MainActivity : ComponentActivity() {
         // left behind. Asked again only when it is actually wrong: asking for the state it is
         // already in restarts the fade, and a fade out begins by showing the bar in full.
         if (!hasFocus) return
+        // Coming back from an app that showed it, the bar would otherwise stay.
+        if (hideNavBarState?.value == true) applyNavBar(true)
         val want = desiredStatusBarVisible ?: return
         // Coming back from an app, the system hides the bar again with a fade of its own, and
         // the insets already read as hidden while it plays. An instant hide cuts that fade
@@ -474,6 +511,13 @@ class MainActivity : ComponentActivity() {
         // Shizuku can be started after the launcher was already running; re-ping on every
         // return, but the manager's TTL keeps that to one probe per ten seconds.
         app.runInBackground { runCatching { app.freezeManager.refreshAccessQuietly() } }
+        // Coming back to the home screen is the moment the rows are drawn again, so it is
+        // also the moment a pause the record missed has to be adopted. A freeze run killed
+        // between the suspend command and the write leaves exactly that, and reconciling
+        // only on a cold start or on the freeze screen left the app drawn as free until one
+        // of those happened — a tap in between asked the user to answer the system's own
+        // "unpause and open" dialog.
+        app.runInBackground { runCatching { app.freezeManager.reconcileApplied(throttled = true) } }
         // Sleep rules share the freeze watcher. Starting it from the Application could be
         // refused on Android 12+ because there was no foreground at that moment; here there
         // is one, and a rule that exists gets a service that can actually hear the network.

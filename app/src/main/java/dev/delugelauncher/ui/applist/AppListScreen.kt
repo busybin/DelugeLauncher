@@ -74,6 +74,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
@@ -143,6 +144,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -150,6 +153,7 @@ import androidx.compose.ui.unit.sp
 import dev.delugelauncher.data.AppInfo
 import dev.delugelauncher.data.Folder
 import dev.delugelauncher.data.folderToken
+import dev.delugelauncher.ui.common.FolderEditDialog
 import dev.delugelauncher.ui.common.FolderIcon
 import dev.delugelauncher.data.AzStripSide
 import dev.delugelauncher.data.EdgeSide
@@ -252,7 +256,7 @@ private const val EDGE_STRETCH_DAMPING = 0.55f
  * in the list, under its tag and under its letter.
  */
 private fun rowKey(row: AppListRow): String = when (row) {
-    is AppListRow.Header -> "header:${row.text}"
+    is AppListRow.Header -> "header:${row.kind}:${row.text}"
     is AppListRow.Entry -> row.section?.let { "$it:${row.app.key}" } ?: row.app.key
     is AppListRow.FolderRow -> foldrKey(row)
 }
@@ -267,9 +271,11 @@ private fun itemKey(item: ListItem): String = when (item) {
     is ListItem.FolderItem -> foldrKey(item.row)
 }
 
-/** One laid-out row's identity, pairing included. */
-private fun cellKey(cell: CellRow): String = when (cell) {
-    is CellRow.Header -> "header:${cell.text}"
+/** One laid-out row's identity, pairing included. Internal so a test can read the real one. */
+internal fun cellKey(cell: CellRow): String = when (cell) {
+    // The kind is in the key, not only the text: a tag called "A" and the letter A are two
+    // headings that read the same, and the list cannot draw one key twice.
+    is CellRow.Header -> "header:${cell.kind}:${cell.text}"
     is CellRow.One -> itemKey(cell.item)
     is CellRow.Two -> itemKey(cell.left) + "|" + (cell.right?.let { itemKey(it) } ?: "")
 }
@@ -295,6 +301,8 @@ fun AppListScreen(
     onRemoveFolderFromHome: (Folder) -> Unit = {},
     /** Deletes the folder itself. Its apps stay installed and stay in the list. */
     onDeleteFolder: (Folder) -> Unit = {},
+    /** Renames a folder from the list, so its own screen is not the only way in. */
+    onRenameFolder: (Folder, String) -> Unit = { _, _ -> },
     /** Every installed app, so a folder's preview can draw its members. */
     appsByKey: Map<String, AppInfo> = emptyMap(),
     onSetFavorite: (AppInfo, Boolean) -> Unit,
@@ -400,6 +408,10 @@ fun AppListScreen(
     // on every layer above it.
     val launcher = LocalContext.current.applicationContext as DelugeApp
     val scrubReach by launcher.prefs.scrubReach.collectAsState(initial = 1f)
+    // Names search finds an app by besides the one it shows (#206). Read here for the same
+    // reason as scrubReach: one screen uses it, and threading it through five layers to
+    // reach the two call sites below buys nothing.
+    val searchNicknames by launcher.prefs.searchNicknames.collectAsState(initial = emptyMap())
 
     // Appended at the point of showing rather than stored in the label, so a rename still
     // wins and turning this off needs no re-reading of every app. The disguise wins over
@@ -436,24 +448,47 @@ fun AppListScreen(
     // whole list (pinyin included) during composition, which dropped frames while typing.
     val searching = searchEnabled && query.isNotBlank()
     var displayModel by remember(model, searchModel, searchEnabled) { mutableStateOf(model) }
+    // A folder being renamed from its row menu. Null when no rename is in flight.
+    var renameFolderFor by remember { mutableStateOf<Folder?>(null) }
+    // The underline must belong to the query the visible results were filtered with, not to
+    // a newer one the debounced search has not answered yet.
+    var displayTerm by remember { mutableStateOf("") }
     LaunchedEffect(model, searchModel, query, searchEnabled) {
         if (!searching) {
+            // The letters the finger last picked point into the rows of the filtered list.
+            // Clearing the query swaps the rows back for the whole list an instant later, and
+            // a stale placement would scroll straight back to that old letter.
+            scrub.clearPlacement()
             displayModel = model
+            displayTerm = ""
             return@LaunchedEffect
         }
         delay(100)
         val term = query.trim()
+        displayTerm = term
         displayModel = withContext(Dispatchers.Default) {
             searchModel
                 .filtered { app ->
-                    // The name it shows, its pinyin (a Chinese name answers to "wx"), and — for
-                    // a phone that names everything in its own language, so Settings calls itself
-                    // by a local name — the package name, where the English word is still sitting.
-                    Pinyin.rank(displayName(app), app.componentName.packageName, term) !=
-                        Pinyin.NO_MATCH
+                    // The name it shows, its pinyin (a Chinese name answers to "wx"), — for a
+                    // phone that names everything in its own language, so Settings calls itself
+                    // by a local name — the package name, where the English word is still
+                    // sitting, and any nickname the owner gave it.
+                    Pinyin.rank(
+                        displayName(app),
+                        app.componentName.packageName,
+                        term,
+                        searchNicknames[app.key],
+                    ) != Pinyin.NO_MATCH
                 }
                 .rankedBy(
-                    rank = { Pinyin.rank(displayName(it), it.componentName.packageName, term) },
+                    rank = {
+                        Pinyin.rank(
+                            displayName(it),
+                            it.componentName.packageName,
+                            term,
+                            searchNicknames[it.key],
+                        )
+                    },
                     displayName = { displayName(it) },
                     renamed = { isRenamed(it) },
                     englishName = { englishName(it) },
@@ -463,7 +498,7 @@ fun AppListScreen(
         }
     }
     // What a search result underlines: the query, and only while it is actually a search.
-    val searchTerm = if (searching) query.trim() else ""
+    val searchTerm = displayTerm
     // Sideways the rows pair up, so the two columns stay level instead of one running long;
     // upright every row holds one app, exactly as before — unless asked for two everywhere.
     // Each orientation has its own switch, so all four combinations are possible.
@@ -471,21 +506,68 @@ fun AppListScreen(
     val twoColumn = if (landscape) listTwoColumnLandscape else listTwoColumnPortrait
     // The model as laid out. Everything below — scrub placement, spy, gaps, keys — reads
     // this rather than the model, so indices always mean laid-out rows.
-    val cells = remember(displayModel, twoColumn) { displayModel.toCells(twoColumn) }
+    val cells = remember(displayModel, twoColumn, showSettingsRow) {
+        // The settings row is pinned after Z rather than living in the model, so the mark
+        // for it is added here: the strip has to know about it before it is drawn.
+        val laid = displayModel.toCells(twoColumn)
+        if (showSettingsRow) laid.withSettingsMark() else laid
+    }
 
     // Where the list sits in the root, so a finger the strip reports in root pixels can be
     // turned into a row (#175). Published rather than recomposed per event: the strip asks
     // only while a drag is over the list.
     var listOrigin by remember { mutableStateOf(Offset.Zero) }
     val rowsNow = rememberUpdatedState(cells.rows)
+    val cellsNow = rememberUpdatedState(cells)
     // The two columns are pulled together by this much, so the right one starts early and the
     // middle belongs to it.
     val columnOverlapPx = with(LocalDensity.current) { 28.dp.toPx() }
+    // The settings row's item starts with its gap spacer; only the row below that spacer
+    // counts as over the row, so a finger resting in the gap cannot open Settings (#221).
+    // Read through a holder like settingsRowOn: the effect below is not keyed on density.
+    val settingsGapPxNow = rememberUpdatedState(
+        with(LocalDensity.current) { SETTINGS_ROW_GAP.toPx() },
+    )
+    // Read through a holder, not captured: the effect below is keyed on the scrub holder and
+    // the list state, so turning the settings row off would otherwise leave the closure
+    // answering with the value it had when the list opened — and a push past the last letter
+    // would open Settings from a row that is no longer drawn.
+    val settingsRowOn = rememberUpdatedState(showSettingsRow)
+    val openSettingsNow = rememberUpdatedState(onOpenSettings)
     DisposableEffect(scrub, listState) {
         scrub.appAt = { x, y ->
             appKeyAt(listState, listOrigin, rowsNow.value, x, y, columnOverlapPx)
         }
-        onDispose { scrub.appAt = null }
+        // The settings row is pinned after the last letter, so the strip can reach it too:
+        // it is the row at the list's own end, one past the last laid-out row (#221).
+        scrub.settingsAt = { x, y ->
+            settingsRowOn.value && isOverSettingsRow(
+                listState,
+                listOrigin,
+                rowsNow.value.size,
+                y,
+                settingsGapPxNow.value,
+            )
+        }
+        scrub.settingsMark = {
+            // The mark cell itself (its entry points at the settings row), not merely a
+            // ⚙-shaped letter: a user tag named ⚙ owns that-shaped cell without being
+            // the mark. A push past the end counts too while the row is shown.
+            val placedNow = scrub.placement
+            val cellsNowValue = cellsNow.value
+            val pos = placedNow?.letterPos ?: -1
+            val onMarkCell = pos >= 0 &&
+                cellsNowValue.letterIndex.getOrNull(pos)?.first == SETTINGS_LETTER &&
+                cellsNowValue.letterIndex.getOrNull(pos)?.second == cellsNowValue.rows.size
+            onMarkCell || (placedNow?.atEnd == true && settingsRowOn.value)
+        }
+        scrub.openSettings = { openSettingsNow.value() }
+        onDispose {
+            scrub.appAt = null
+            scrub.settingsAt = null
+            scrub.settingsMark = null
+            scrub.openSettings = null
+        }
     }
 
     // While a finger is over the list the rows keep settling under it, so the row it points
@@ -585,13 +667,23 @@ fun AppListScreen(
         if (placement.atEnd) {
             val tail = cells.alphabetEnd()
             return@remember when {
-                tail < cells.rows.size -> tail
+                // Past the settings mark there is nowhere further to go than the row itself.
+                cells.letters.lastOrNull() == SETTINGS_LETTER -> cells.rows.size
+                // The row shown outranks the tail: when a user tag owns the ⚙ cell the mark
+                // is skipped (AppListModel.withSettingsMark), and past-the-end must still
+                // land on Settings as it did when the duplicate mark won — not on the tail.
                 showSettingsRow -> cells.rows.size
+                tail < cells.rows.size -> tail
                 else -> -1
             }
         }
         val letter = placement.letter ?: return@remember -1
-        cells.letterIndex.firstOrNull { it.first == letter }?.second ?: -1
+        // The cell the finger is on decides when cells can share a letter; the string
+        // lookup is only the fallback for placements that carry no position.
+        val entry = placement.letterPos.takeIf { it >= 0 }
+            ?.let { cells.letterIndex.getOrNull(it) }
+            ?: cells.letterIndex.firstOrNull { it.first == letter }
+        entry?.second ?: -1
     }
 
     // Row indices of the highlighted section. Applied *after* the scroll lands, otherwise
@@ -988,8 +1080,11 @@ fun AppListScreen(
     val holdScrolling = scrub.holdScrolling
     LaunchedEffect(holdScrolling, holdScrollSpeed) {
         if (!holdScrolling) return@LaunchedEffect
-        val rowPx = listState.layoutInfo.visibleItemsInfo
-            .firstOrNull { it.index > 0 }?.size?.toFloat() ?: return@LaunchedEffect
+        // A short list — or a list scrolled so only the first row is visible — still has a
+        // row height worth walking by; skipping it made hold-to-scroll silently dead there.
+        val visible = listState.layoutInfo.visibleItemsInfo
+        val rowPx = (visible.firstOrNull { it.index > 0 } ?: visible.firstOrNull())
+            ?.size?.toFloat() ?: return@LaunchedEffect
         var last = withFrameNanos { it }
         while (true) {
             val now = withFrameNanos { it }
@@ -1603,6 +1698,7 @@ fun AppListScreen(
                             onAddToHome = { onAddFolderToHome(folderRow.folder) },
                             onRemoveFromHome = { onRemoveFolderFromHome(folderRow.folder) },
                             onDelete = { onDeleteFolder(folderRow.folder) },
+                            onRename = { renameFolderFor = folderRow.folder },
                             frozenLook = frozenLook,
                         )
                         return
@@ -1723,7 +1819,24 @@ fun AppListScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .graphicsLayer { alpha = othersAlpha }
+                        // Shown in full while the strip is on its mark or a finger is over
+                        // it, the way a letter's apps are (#221). Read in the draw phase:
+                        // a finger moving down the list must not recompose this row.
+                        .graphicsLayer {
+                            // The placement clause must not light the row while the finger
+                            // is over the list itself: there the hover decides, and a finger
+                            // resting in the gap above the row highlights nothing to open
+                            // (#221) — lighting it anyway would promise a release that
+                            // dismisses the list instead.
+                            alpha = if (
+                                (scrubRowIndex == cells.rows.size && !scrub.onApps) ||
+                                    hoverKeyNow() == SETTINGS_HOVER_KEY
+                            ) {
+                                1f
+                            } else {
+                                othersAlpha
+                            }
+                        }
                         .clickable(onClick = onOpenSettings)
                         .heightIn(min = MIN_ROW_HEIGHT)
                         .padding(horizontal = 28.dp, vertical = 14.dp),
@@ -1877,6 +1990,13 @@ fun AppListScreen(
                     editDialogFor = null
                 },
                 onDismiss = { editDialogFor = null },
+                // Always offered here: the A-Z list is where someone goes to search, which is
+                // the whole point of a second name.
+                currentNickname = searchNicknames[target.key].orEmpty(),
+                onConfirmNickname = { nickname ->
+                    // Blank clears it, so removing a nickname is the same gesture as adding one.
+                    scope.launch { launcher.prefs.setSearchNickname(target.key, nickname) }
+                },
             )
         }
 
@@ -1904,7 +2024,15 @@ fun AppListScreen(
                 allTags = allTags - reservedTags,
                 initialChecked = commonTags,
                 onConfirm = { tags ->
-                    val blocked = tags.intersect(reservedTags)
+                    // Case-insensitive on both sides: a hand-typed case-twin of the reserved
+                    // word ("frequent" beside "Frequent") must be refused and dropped, not
+                    // just toasted about while still being added. A twin already on the
+                    // selected apps was shown checked in the picker, and confirming keeps
+                    // what was shown checked — it is exempt from both sides.
+                    val blocked = tags.filter { tag ->
+                        tag !in commonTags &&
+                            reservedTags.any { it.equals(tag, ignoreCase = true) }
+                    }
                     if (blocked.isNotEmpty()) {
                         Toast.makeText(
                             context,
@@ -1912,7 +2040,13 @@ fun AppListScreen(
                             Toast.LENGTH_SHORT,
                         ).show()
                     }
-                    onAddTags(selectedApps, tags - reservedTags + reservedKept)
+                    onAddTags(
+                        selectedApps,
+                        tags.filterNot { tag ->
+                            tag !in commonTags &&
+                                reservedTags.any { it.equals(tag, ignoreCase = true) }
+                        }.toSet() + reservedKept,
+                    )
                     showTagPicker = false
                     selecting = false
                     selectedKeys = emptySet()
@@ -1975,6 +2109,22 @@ fun AppListScreen(
       }
     }
     }
+    renameFolderFor?.let { folder ->
+        // Renaming here rather than only on the folder's own screen: the row menu already
+        // carries delete and "add to home", and having to open the folder to change its name
+        // was the odd one out.
+        FolderEditDialog(
+            currentName = folder.name,
+            hasCustomIcon = folder.icon != null,
+            onConfirm = { name -> onRenameFolder(folder, name); renameFolderFor = null },
+            // No icon picker on this side: picking one needs the folder's own screen, and the
+            // two buttons used to close the dialog without doing anything visible.
+            onChangeIcon = {},
+            onResetIcon = {},
+            onDismiss = { renameFolderFor = null },
+            showIconActions = false,
+        )
+    }
 }
 
 /**
@@ -2014,6 +2164,9 @@ private fun TagPickerDialog(
                 Spacer(Modifier.height(8.dp))
                 OutlinedTextField(
                     value = newTag,
+                    // Capped at confirm, not per keystroke: rewriting the field's text on
+                    // every change fights IME composition (a CJK candidate window resets
+                    // when the composing text is truncated under it). See MAX_TAG_CHARS.
                     onValueChange = { newTag = it },
                     singleLine = true,
                     label = { Text(stringResource(R.string.tag_new)) },
@@ -2022,8 +2175,20 @@ private fun TagPickerDialog(
         },
         confirmButton = {
             TextButton(onClick = {
-                val extra = newTag.trim()
-                onConfirm(chosen.toSet() + if (extra.isNotEmpty()) setOf(extra) else emptySet())
+                // Trim first so leading spaces cannot eat the cap budget; the surrogate
+                // drop keeps a cut pair from leaving a lone half behind.
+                val extra = newTag.trim().take(MAX_TAG_CHARS)
+                    .dropLastWhile { Character.isHighSurrogate(it) }
+                // Typing an existing tag's name checks that tag instead of minting a
+                // case-variant twin ("foo" beside "Foo") the strip cannot tell apart.
+                val existing = allTags.firstOrNull { it.equals(extra, ignoreCase = true) }
+                onConfirm(
+                    chosen.toSet() + when {
+                        extra.isEmpty() -> emptySet()
+                        existing != null -> setOf(existing)
+                        else -> setOf(extra)
+                    },
+                )
             }) { Text(stringResource(R.string.action_done)) }
         },
         dismissButton = {
@@ -2076,6 +2241,7 @@ private fun FolderListRow(
     onAddToHome: () -> Unit,
     onRemoveFromHome: () -> Unit,
     onDelete: () -> Unit,
+    onRename: () -> Unit,
     /** A frozen member's square follows the look setting like its row does. */
     frozenLook: FrozenLook,
 ) {
@@ -2161,6 +2327,11 @@ private fun FolderListRow(
         }
 
         DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }, offset = menuOffset) {
+            DropdownMenuItem(
+                text = { Text(stringResource(R.string.folder_rename)) },
+                leadingIcon = { Icon(Icons.Filled.Edit, contentDescription = null) },
+                onClick = { menuExpanded = false; onRename() },
+            )
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.home_folder_choose_apps)) },
                 leadingIcon = { Icon(DelugeIcons.Tune, contentDescription = null) },
@@ -2703,9 +2874,16 @@ private fun SearchField(
     atBottom: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+    // Held with its cursor, so text arriving from outside — a key typed on the home screen —
+    // leaves the cursor after it rather than in front (#224).
+    var field by remember { mutableStateOf(TextFieldValue(query, TextRange(query.length))) }
+    val value = if (field.text == query) field else TextFieldValue(query, TextRange(query.length))
     OutlinedTextField(
-        value = query,
-        onValueChange = onQueryChange,
+        value = value,
+        onValueChange = {
+            field = it
+            if (it.text != query) onQueryChange(it.text)
+        },
         singleLine = true,
         // The key is already there and already means this; asking is the long way round to the
         // one app you have just finished spelling. Nothing happens when nothing matched.
@@ -2800,6 +2978,32 @@ private fun appKeyAt(
         }
         else -> null
     }
+}
+
+
+/**
+ * Whether a point in root pixels is over the settings row, which is pinned after the last
+ * row rather than living in the model, so it is the item one past the laid-out rows (#221).
+ */
+private fun isOverSettingsRow(
+    listState: LazyListState,
+    origin: Offset,
+    rowCount: Int,
+    y: Float,
+    gapPx: Float,
+): Boolean {
+    val info = listState.layoutInfo
+    val localY = y - origin.y
+    val item = info.visibleItemsInfo.firstOrNull {
+        val top = it.offset - info.viewportStartOffset
+        localY >= top && localY < top + it.size
+    } ?: return false
+    // The settings row is one full-width item after the laid-out rows in both column
+    // modes (each CellRow is one Lazy item, two-column or not), so its index is rowCount
+    // either way. Its first gapPx is the spacer above the row, which is not the row for
+    // this purpose (#221).
+    val top = item.offset - info.viewportStartOffset
+    return item.index == rowCount && localY >= top + gapPx
 }
 
 /**

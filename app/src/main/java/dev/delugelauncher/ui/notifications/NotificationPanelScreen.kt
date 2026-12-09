@@ -155,7 +155,9 @@ fun NotificationPanelScreen(
                 }
             }
 
-            groups.forEach { (appKey, list) ->
+            // A caller may still hand over stale bus entries after the switch is off or the
+            // permission is gone; showing them under a "panel is off" message would be wrong.
+            if (panelEnabled && accessGranted) groups.forEach { (appKey, list) ->
                 item(key = "group:$appKey") {
                     val app = appsByAppKey[appKey]
                     Row(

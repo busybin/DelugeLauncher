@@ -27,6 +27,9 @@ import kotlinx.coroutines.launch
  * callers read them inside `graphicsLayer`, which puts the read in the draw phase and skips
  * recomposition altogether.
  */
+/** [ScrubState.hoverKey] while the finger is over the settings row rather than an app. */
+internal const val SETTINGS_HOVER_KEY = "settings:row"
+
 @Stable
 class ScrubState {
     /** The label under the fingertip, or null when no scrub is in progress. */
@@ -51,7 +54,13 @@ class ScrubState {
      * [atEnd] asks for the very end of the list, past the last letter's apps: the finger was
      * pushed past Z, which is a place the alphabet itself has no row for.
      */
-    data class Placement(val letter: String, val count: Long, val atEnd: Boolean = false)
+    data class Placement(
+        val letter: String,
+        val count: Long,
+        val atEnd: Boolean = false,
+        /** Which strip cell the finger is on, among cells that may share a letter. */
+        val letterPos: Int = -1,
+    )
 
     /** True while a finger is down on an edge zone. */
     var active by mutableStateOf(false)
@@ -92,6 +101,28 @@ class ScrubState {
      */
     var appAt: ((x: Float, y: Float) -> String?)? = null
 
+    /** Set by the list: whether the settings row covers a point, so it opens on release too (#221). */
+    var settingsAt: ((x: Float, y: Float) -> Boolean)? = null
+
+    /**
+     * Set by the list: whether the strip's current placement targets the settings row —
+     * its ⚙ cell, or a push past the last letter while the row is shown — so letting go
+     * on the strip itself opens Settings instead of merely parking the preview (#221).
+     */
+    var settingsMark: (() -> Boolean)? = null
+
+    /** Set by the list: opens the settings screen, exactly as tapping its row would. */
+    var openSettings: (() -> Unit)? = null
+
+    /**
+     * What is under the finger: an app's key, [SETTINGS_HOVER_KEY] for the settings row, or
+     * null over nothing. The row at the very end of the list answers the strip too, so a
+     * scrub all the way down lands on it the way a letter lands on its apps.
+     */
+    fun hoverAt(x: Float, y: Float): String? =
+        appAt?.invoke(x, y)
+            ?: SETTINGS_HOVER_KEY.takeIf { settingsAt?.invoke(x, y) == true }
+
     fun updateOnApps(value: Boolean) {
         onApps = value
         if (!value) hoverKey = null
@@ -118,13 +149,15 @@ class ScrubState {
      * Asked again every frame while the finger is over the list, and once more on release.
      */
     fun refreshHover() {
-        val at = appAt ?: return
-        setHover(at(appsX, appsY))
+        if (appAt == null) return
+        setHover(hoverAt(appsX, appsY))
     }
 
     private var y by mutableFloatStateOf(0f)
 
     // Elastic pull: follows the finger inward, then eases back to the strip on release.
+    private var gestureGeneration = 0L
+
     private var pull by mutableFloatStateOf(0f)
     private val releasePull = Animatable(0f)
     private var releasing by mutableStateOf(false)
@@ -165,6 +198,7 @@ class ScrubState {
     }
 
     fun begin(side: EdgeSide) {
+        gestureGeneration++
         this.side = side
         active = true
         // Every gesture starts on the letters; being over the list is something a finger
@@ -207,6 +241,7 @@ class ScrubState {
         letter: String?,
         shiftPx: Float = 0f,
         atEnd: Boolean = false,
+        letterPos: Int = -1,
     ) {
         this.y = y
         this.pull = inwardPx
@@ -214,12 +249,17 @@ class ScrubState {
         if (atEnd && letter != null) {
             // No letter is being pointed at, so none is shown or singled out.
             this.letter = null
-            if (placement?.atEnd != true) placement = Placement(letter, ++placementCount, atEnd = true)
+            if (placement?.atEnd != true) {
+                placement = Placement(letter, ++placementCount, atEnd = true, letterPos = letterPos)
+            }
             return
         }
         this.letter = letter
-        if (letter != null && (letter != placement?.letter || placement?.atEnd == true)) {
-            placement = Placement(letter, ++placementCount)
+        if (letter != null && (letter != placement?.letter ||
+            (letterPos >= 0 && letterPos != placement?.letterPos) ||
+            placement?.atEnd == true)
+        ) {
+            placement = Placement(letter, ++placementCount, letterPos = letterPos)
         }
     }
 
@@ -230,6 +270,7 @@ class ScrubState {
 
     /** Releases the elastic pull back to the strip. Suspends until the spring settles. */
     suspend fun release() {
+        val generation = gestureGeneration
         holdScrolling = false
         active = false
         scrubbing = false
@@ -247,9 +288,13 @@ class ScrubState {
             launch { releasePull.animateTo(0f, home) }
             launch { releaseShift.animateTo(0f, home) }
         }
-        releasing = false
-        pull = 0f
-        shift = 0f
+        // A new gesture may have started while the spring was settling. Clearing the state
+        // now would yank its bubble back to the edge mid-drag.
+        if (generation == gestureGeneration) {
+            releasing = false
+            pull = 0f
+            shift = 0f
+        }
     }
 
     /** Cancels a scrub without the spring, for dismissals that snap (the HOME key). */
@@ -281,16 +326,52 @@ internal fun overApps(
 ): Boolean = if (alreadyOver) inwardPx > exitPx else inwardPx > enterPx
 
 /** What letting go does: open the app under the finger, take the list away, or nothing. */
-internal enum class ReleaseEffect { LAUNCH, DISMISS, PARK }
+internal enum class ReleaseEffect { LAUNCH, SETTINGS, DISMISS, PARK }
 
 /**
  * Letting go over an app opens it; over the list but on nothing takes the list away; on the
- * letters themselves it only parks the list, which is what the strip has always done.
+ * letters themselves it only parks the list, which is what the strip has always done —
+ * except on the settings mark, which is a destination row rather than a letter section:
+ * letting go there opens Settings, the way the mark promises (#221).
  */
-internal fun releaseEffect(onApps: Boolean, hoverKey: String?): ReleaseEffect = when {
-    !onApps -> ReleaseEffect.PARK
+internal fun releaseEffect(
+    onApps: Boolean,
+    hoverKey: String?,
+    onSettingsMark: Boolean = false,
+): ReleaseEffect = when {
+    !onApps -> if (onSettingsMark) ReleaseEffect.SETTINGS else ReleaseEffect.PARK
+    // The settings row is pinned after the last letter, so a push past the end can land on
+    // it the way a letter lands on its apps — and letting go opens it (#221).
+    hoverKey == SETTINGS_HOVER_KEY -> ReleaseEffect.SETTINGS
     hoverKey != null -> ReleaseEffect.LAUNCH
     else -> ReleaseEffect.DISMISS
+}
+
+/**
+ * Whether the finger is on the strip's own settings cell, which is the last one and only
+ * exists while the row is shown. Compared by cell, not by letter: a tag a user named "⚙"
+ * gets no cell of its own ([AppListModel.usedStripLabels]), so the position is the identity.
+ */
+internal fun onSettingsMarkCell(letters: List<String>, letterPos: Int): Boolean =
+    letterPos >= 0 && letterPos == letters.lastIndex && letters.getOrNull(letterPos) == SETTINGS_LETTER
+
+/**
+ * What letting go does, including the two switches that used to be read as one gate.
+ *
+ * The settings cell is a destination rather than a letter section, so letting go on it opens
+ * Settings whether or not "release to open" is on — that switch governs releasing **onto the
+ * list**, not onto the strip. Reading it as one gate is what left the mark drawn but dead
+ * (#221): the cell was there, and letting go on it only parked the preview.
+ */
+internal fun releaseEffectOnStrip(
+    releaseToLaunch: Boolean,
+    onApps: Boolean,
+    releasedOn: String?,
+    onSettingsMark: Boolean,
+): ReleaseEffect = when {
+    onSettingsMark -> ReleaseEffect.SETTINGS
+    releaseToLaunch -> releaseEffect(onApps, releasedOn)
+    else -> ReleaseEffect.PARK
 }
 
 /** What a tap on the strip did, so the next one in the window knows what it means. */

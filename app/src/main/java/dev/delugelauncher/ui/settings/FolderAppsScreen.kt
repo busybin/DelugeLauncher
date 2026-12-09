@@ -81,7 +81,12 @@ fun FolderAppsScreen(
         topBar = {
             TopAppBar(
                 windowInsets = topBarInsets,
-                title = { Text(folder?.name ?: stringResource(R.string.folder_title_fallback)) },
+                // A blanked name is a choice (the folder shows only its preview), but the
+                // title bar still needs words: empty string passes ?: untouched.
+                title = {
+                    Text(folder?.name?.ifBlank { stringResource(R.string.folder_title_fallback) }
+                        ?: stringResource(R.string.folder_title_fallback))
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back))
