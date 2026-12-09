@@ -1,5 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string-array name="changelog_v40">
+        <item>Masquez la barre de navigation de l\'accueil : Réglages › Écran d\'accueil › Masquer la barre de navigation. Balayez vers le haut depuis le bas pour l\'afficher un instant.</item>
+        <item>Ouvrir un dossier peut fermer les autres dossiers de l\'accueil : Réglages › Écran d\'accueil › Un dossier à la fois.</item>
+        <item>Accueil, Retour et un appui sur le fond ferment un dossier ouvert.</item>
+        <item>Le widget d\'horloge peut marquer chaque événement avec la couleur de son calendrier et choisir les calendriers affichés.</item>
+        <item>L\'importation des réglages ignore les entrées dont le type ne correspond pas à cette version, indique combien ont été écartées et refuse un fichier trop volumineux.</item>
+        <item>Après qu\'une mise à jour a renommé l\'activité principale, favoris, règles, étiquettes, surnoms, horaires de sommeil et limites d\'ouverture suivent le nouveau nom.</item>
+        <item>Les appuis sur un widget sous la bande A–Z atteignent désormais le widget ; le glissement reste à la bande.</item>
+        <item>Les limites d\'ouverture par jour comptent correctement les lancements et le message ne dit plus que l\'application est gelée.</item>
+        <item>La marque des réglages est dessinée en bas de la bande dès que la ligne des réglages est affichée, et relâcher dessus ouvre les réglages.</item>
+        <item>Un balayage lié aux notifications s\'affiche maintenant comme notifications au lieu de Aucun.</item>
+        <item>Une application mise en pause hors de Deluge s\'ouvre via l\'invite du système au lieu de rester sans réaction.</item>
+    </string-array>
     <string-array name="changelog_v39">
         <item>Les dossiers peuvent se regrouper dans une section à eux au-dessus de la lettre A, marquée d\'un point sur la bande au lieu d\'occuper une lettre : Réglages › Liste des applications › Dossiers en haut, désactivé par défaut.</item>
         <item>Une app dans un dossier peut quitter sa propre lettre et ne vivre que dans ce dossier, la recherche la trouve toujours : Réglages › Liste des applications › Apps uniquement dans leur dossier, désactivé par défaut.</item>

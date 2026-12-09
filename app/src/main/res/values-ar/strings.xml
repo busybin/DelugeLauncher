@@ -86,6 +86,9 @@
     <string name="home_choose_favorites">اختيار المفضّلة</string>
     <string name="home_folder_choose_apps">إدارة المجلد</string>
     <string name="home_folder_delete">حذف المجلد</string>
+    <string name="folder_rename">إعادة تسمية المجلد</string>
+    <string name="search_nickname_label">اسم إضافي للبحث</string>
+    <string name="search_nickname_hint">البحث يجده بهذا الاسم أيضا</string>
     <string name="home_folder_remove_app">إزالة من المجلد</string>
     <string name="home_folder_empty">فارغ — اضغط مطوّلًا على المجلد لاختيار التطبيقات</string>
     <string name="home_folder_name_label">اسم المجلد</string>
@@ -212,6 +215,10 @@
     <string name="settings_section_top">موضع استقرار الحرف</string>
     <string name="settings_close_folder">إغلاق المجلد بعد فتح تطبيق</string>
     <string name="settings_close_folder_detail">عند الإيقاف يبقى مفتوحًا حتى تغلقه بنفسك</string>
+    <string name="settings_one_folder_open">فتح مجلد واحد في كل مرة</string>
+    <string name="settings_one_folder_open_detail">فتح مجلد يغلق المجلدات الأخرى على الشاشة الرئيسية</string>
+    <string name="settings_hide_nav_bar">إخفاء شريط التنقل</string>
+    <string name="settings_hide_nav_bar_detail">اسحب من الأسفل لإظهاره للحظة</string>
     <string name="settings_favorites_source">المفضّلة</string>
     <string name="settings_frequent_count">العدد</string>
     <string name="favorites_source_manual">القائمة التي تحتفظ بها</string>
@@ -279,6 +286,12 @@
     <string name="settings_edge_zone_width">عرض منطقة السحب من الحافة</string>
     <string name="settings_swipe_up_list">السحب لأعلى لقائمة التطبيقات</string>
     <string name="settings_swipe_up_list_detail">اسحب لأعلى بعد نهاية الشاشة الرئيسية</string>
+    <string name="settings_swipe_up">السحب لأعلى</string>
+    <string name="settings_swipe_down">السحب لأسفل</string>
+    <string name="swipe_up_app_list">فتح التطبيق قائمة</string>
+    <string name="swipe_up_recents">إظهار التطبيقات الأخيرة</string>
+    <string name="swipe_recents_needs_accessibility">التطبيقات الأخيرة تتطلب خدمة الوصول</string>
+    <string name="swipe_down_notifications">فتح الإشعارات</string>
     <string name="settings_quick_launch_left">السحب لليسار في الأسفل</string>
     <string name="settings_quick_launch_right">السحب لليمين في الأسفل</string>
     <string name="settings_quick_launch_none">لا شيء</string>
@@ -300,6 +313,7 @@
     <string name="settings_now_playing_show">إظهار أداة «قيد التشغيل»</string>
     <string name="settings_notification_access_granted">تم منح الوصول إلى الإشعارات</string>
     <string name="settings_notification_access_missing">لم يُمنح الوصول إلى الإشعارات</string>
+    <string name="settings_notification_access">الوصول إلى الإشعارات</string>
     <string name="settings_notification_access_detail">يُستخدم لـ«قيد التشغيل» وأعداد الإشعارات ولوحة الإشعارات ونصها</string>
     <string name="settings_open_settings">فتح الإعدادات</string>
     <string name="settings_favorites">المفضّلة</string>
@@ -618,6 +632,9 @@
     <string name="widget_clock_agenda_hours">عدد الساعات القادمة</string>
     <string name="widget_clock_agenda_relative">بعد 20 دقيقة</string>
     <string name="widget_clock_agenda_absolute">عند 12:30</string>
+    <string name="widget_clock_agenda_colors_show">ألوان التقويم</string>
+    <string name="widget_clock_agenda_colors_hide">بدون ألوان</string>
+    <string name="widget_clock_agenda_calendars">التقويمات</string>
     <string name="widget_clock_alarm_show">المنبه التالي</string>
     <string name="widget_clock_alarm_hide">بلا منبه</string>
     <string name="widget_clock_agenda_permission">السماح بالوصول إلى تقويمك</string>
@@ -751,7 +768,7 @@
     <string name="settings_hide_folder_apps">التطبيقات داخل مجلداتها فقط</string>
     <string name="settings_hide_folder_apps_detail">لم يعد التطبيق داخل مجلد يظهر تحت حرفه. ما زال البحث يجده. معطّل افتراضيًا.</string>
     <string name="settings_release_to_open">أفلت للفتح</string>
-    <string name="settings_release_to_open_detail">اسحب من الحروف إلى القائمة وأفلت فوق تطبيق لفتحه. معطّل افتراضيًا.</string>
+    <string name="settings_release_to_open_detail">اسحب من الحروف إلى القائمة وأفلت فوق تطبيق لفتحه. الإفلات في مساحة فارغة يغلق القائمة. معطّل افتراضيًا.</string>
 
     <string name="settings_favorite_rules">قواعد المفضلة</string>
     <string name="settings_favorite_rules_detail">يعرض أو يخفي المفضلة بحسب Wi-Fi أو الوقت أو السماعات أو عدد مرات الفتح.</string>
@@ -864,7 +881,7 @@
     <string name="app_lock_backup_failed">تم تطبيق القفل، لكن تعذّر حفظ سجل الاستعادة خارج Deluge.</string>
     <string name="freeze_locked_app">مقفلة — أزل قفل التطبيق أولاً</string>
     <string name="app_lock_unlocking">جارٍ إلغاء القفل…</string>
-    <string name="freeze_limit_reached">بلغت الحد اليومي — يبقى %1$s مجمّدًا حتى الغد</string>
+    <string name="freeze_limit_reached">بلغت الحد اليومي — لن يُفتح %1$s مجددًا اليوم</string>
     <string name="freeze_rule_done">قاعدة النوم: %1$d نائمة و%2$d مستيقظة</string>
     <string name="sleep_title">قواعد النوم</string>
     <string name="sleep_add">قاعدة نوم جديدة</string>
@@ -873,7 +890,7 @@
     <string name="sleep_action_label">ما تفعله القاعدة</string>
     <string name="sleep_action_freeze">تنويم</string>
     <string name="sleep_action_thaw">إيقاظ</string>
-    <string name="sleep_scope_note">تنطبق على كل تطبيق في قائمة التجميد. التطبيقات المحمية (لوحة المفاتيح، الشاشة الرئيسية، الهاتف، الرسائل، المنبّهات) لا تُمسّ أبدًا.</string>
+    <string name="sleep_scope_note">تنطبق على كل تطبيق في قائمة التجميد. عند تفعيل حماية التطبيقات الأساسية، لا تُمسّ لوحة المفاتيح والشاشة الرئيسية والهاتف والرسائل والمنبّهات.</string>
     <string name="sleep_charging">الشحن</string>
     <string name="sleep_charging_any">أي حال</string>
     <string name="sleep_charging_on">أثناء الشحن</string>

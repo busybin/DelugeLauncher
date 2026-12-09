@@ -31,6 +31,9 @@
     <string name="home_choose_favorites">Выбрать избранное</string>
     <string name="home_folder_choose_apps">Настроить папку</string>
     <string name="home_folder_delete">Удалить папку</string>
+    <string name="folder_rename">Переименовать папку</string>
+    <string name="search_nickname_label">Имя для поиска</string>
+    <string name="search_nickname_hint">Поиск найдёт приложение и по этому имени</string>
     <string name="home_folder_remove_app">Удалить из папки</string>
     <string name="home_folder_empty">Пусто — нажмите и удерживайте папку, чтобы выбрать приложения</string>
     <string name="home_folder_name_label">Название папки</string>
@@ -110,6 +113,10 @@
     <string name="settings_section_top">Куда ведёт буква</string>
     <string name="settings_close_folder">Закрывать папку после открытия приложения</string>
     <string name="settings_close_folder_detail">Если выключено, папка остаётся открытой, пока вы не закроете её сами</string>
+    <string name="settings_one_folder_open">Открывать только одну папку</string>
+    <string name="settings_one_folder_open_detail">Открытие папки закрывает остальные на главном экране</string>
+    <string name="settings_hide_nav_bar">Скрывать панель навигации</string>
+    <string name="settings_hide_nav_bar_detail">Потяните вверх от низа, чтобы показать на мгновение</string>
     <string name="settings_favorites_source">Избранное</string>
     <string name="settings_frequent_count">Количество</string>
     <string name="favorites_source_manual">Ваш список</string>
@@ -158,6 +165,12 @@
     <string name="settings_edge_zone_width">Ширина зоны свайпа у края</string>
     <string name="settings_swipe_up_list">Свайп вверх для списка приложений</string>
     <string name="settings_swipe_up_list_detail">Проведите вверх дальше конца домашнего экрана</string>
+    <string name="settings_swipe_up">Свайп вверх</string>
+    <string name="settings_swipe_down">Свайп вниз</string>
+    <string name="swipe_up_app_list">Открыть список приложений</string>
+    <string name="swipe_up_recents">Показать недавние приложения</string>
+    <string name="swipe_recents_needs_accessibility">Для недавних приложений нужен сервис спец. возможностей</string>
+    <string name="swipe_down_notifications">Открыть уведомления</string>
     <string name="settings_quick_launch_left">Свайп влево внизу экрана</string>
     <string name="settings_quick_launch_right">Свайп вправо внизу экрана</string>
     <string name="settings_quick_launch_none">Нет</string>
@@ -179,6 +192,7 @@
     <string name="settings_now_playing_show">Показывать виджет «Сейчас играет»</string>
     <string name="settings_notification_access_granted">Доступ к уведомлениям разрешён</string>
     <string name="settings_notification_access_missing">Доступ к уведомлениям не разрешён</string>
+    <string name="settings_notification_access">Доступ к уведомлениям</string>
     <string name="settings_notification_access_detail">Используется для «Сейчас играет», счётчиков, панели и текста уведомлений</string>
     <string name="settings_open_settings">Открыть настройки</string>
     <string name="settings_favorites">Избранное</string>
@@ -496,6 +510,9 @@
     <string name="widget_clock_agenda_hours">За сколько часов вперёд</string>
     <string name="widget_clock_agenda_relative">Через 20 минут</string>
     <string name="widget_clock_agenda_absolute">В 12:30</string>
+    <string name="widget_clock_agenda_colors_show">Цвета календаря</string>
+    <string name="widget_clock_agenda_colors_hide">Без цветов</string>
+    <string name="widget_clock_agenda_calendars">Календари</string>
     <string name="widget_clock_alarm_show">Следующий будильник</string>
     <string name="widget_clock_alarm_hide">Без будильника</string>
     <string name="widget_clock_agenda_permission">Разрешите доступ к календарю</string>
@@ -743,7 +760,7 @@
     <string name="settings_hide_folder_apps">Приложения только в папке</string>
     <string name="settings_hide_folder_apps_detail">Приложение в папке больше не показывается под своей буквой. Поиск его по-прежнему находит. По умолчанию выключено.</string>
     <string name="settings_release_to_open">Отпустить, чтобы открыть</string>
-    <string name="settings_release_to_open_detail">Проведите от букв к списку и отпустите на приложении, чтобы открыть его. По умолчанию выключено.</string>
+    <string name="settings_release_to_open_detail">Проведите от букв к списку и отпустите на приложении, чтобы открыть его. Отпускание в пустом месте закрывает список. По умолчанию выключено.</string>
 
     <string name="settings_favorite_rules">Правила избранного</string>
     <string name="settings_favorite_rules_detail">Показывает или скрывает избранное по Wi-Fi, времени, наушникам или числу открытий.</string>
@@ -852,7 +869,7 @@
     <string name="app_lock_backup_failed">Блокировка включена, но запись для восстановления не удалось сохранить вне Deluge.</string>
     <string name="freeze_locked_app">Заблокировано — сначала снимите блокировку приложения</string>
     <string name="app_lock_unlocking">Снимаем блокировку…</string>
-    <string name="freeze_limit_reached">Дневной лимит исчерпан — %1$s останется замороженным до завтра</string>
+    <string name="freeze_limit_reached">Дневной лимит исчерпан — %1$s сегодня больше не откроется</string>
     <string name="freeze_rule_done">Правило сна: %1$d усыплено, %2$d разбужено</string>
     <string name="sleep_title">Правила сна</string>
     <string name="sleep_add">Новое правило сна</string>
@@ -861,7 +878,7 @@
     <string name="sleep_action_label">Что делает правило</string>
     <string name="sleep_action_freeze">Усыпить</string>
     <string name="sleep_action_thaw">Разбудить</string>
-    <string name="sleep_scope_note">Действует для всех приложений из списка заморозки. Защищённые приложения (клавиатура, рабочий стол, телефон, SMS, будильники) не затрагиваются.</string>
+    <string name="sleep_scope_note">Действует для всех приложений из списка заморозки. При включённой защите важных приложений клавиатура, рабочий стол, телефон, SMS и будильники не затрагиваются.</string>
     <string name="sleep_charging">Зарядка</string>
     <string name="sleep_charging_any">Любое</string>
     <string name="sleep_charging_on">При зарядке</string>

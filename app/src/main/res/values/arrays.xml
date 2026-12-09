@@ -1,5 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string-array name="changelog_v40">
+        <item>Hide the navigation bar on the home screen: Settings › Home screen › Hide navigation bar. Swipe up from the bottom to show it briefly.</item>
+        <item>Opening a folder can now close the other home folders: Settings › Home screen › One folder open at a time.</item>
+        <item>HOME, BACK and a tap on the wallpaper all close an open folder.</item>
+        <item>The clock widget can mark each event with its calendar color and choose which calendars it shows.</item>
+        <item>Settings import skips entries whose type does not match this version and reports how many were left out, and refuses a file too large to read.</item>
+        <item>After an app update renames its main activity, favorites, rules, tags, nicknames, sleep schedules and open limits follow the new name.</item>
+        <item>Taps on a widget under the A–Z strip now reach the widget; dragging still belongs to the strip.</item>
+        <item>Daily open limits count launches correctly now, and the message no longer says the app was frozen.</item>
+        <item>The settings mark is drawn at the bottom of the strip whenever the settings row is shown, and letting go on it opens the settings.</item>
+        <item>A swipe bound to the notifications now reads back as notifications instead of None.</item>
+        <item>An app paused outside Deluge opens with the system\'s own prompt instead of a dead end.</item>
+    </string-array>
     <string-array name="changelog_v39">
         <item>Folders can now sit together in a section of their own above A, marked with a dot on the strip instead of taking a letter: Settings › App list › Folders at the top, off by default.</item>
         <item>An app inside a folder can be left out of its own letter and live only in that folder, while a search still finds it: Settings › App list › Apps only in their folder, off by default.</item>

@@ -31,6 +31,9 @@
     <string name="home_choose_favorites">Escolher favoritos</string>
     <string name="home_folder_choose_apps">Gerenciar pasta</string>
     <string name="home_folder_delete">Excluir pasta</string>
+    <string name="folder_rename">Renomear pasta</string>
+    <string name="search_nickname_label">Nome para a busca</string>
+    <string name="search_nickname_hint">A busca também encontra por este nome</string>
     <string name="home_folder_remove_app">Remover da pasta</string>
     <string name="home_folder_empty">Vazia — toque e segure a pasta para escolher apps</string>
     <string name="home_folder_name_label">Nome da pasta</string>
@@ -110,6 +113,10 @@
     <string name="settings_section_top">Onde uma letra para</string>
     <string name="settings_close_folder">Fechar uma pasta depois de abrir um app</string>
     <string name="settings_close_folder_detail">Desativado deixa aberta até que você a feche</string>
+    <string name="settings_one_folder_open">Abrir apenas uma pasta por vez</string>
+    <string name="settings_one_folder_open_detail">Abrir uma pasta fecha as outras na tela inicial</string>
+    <string name="settings_hide_nav_bar">Ocultar barra de navegação</string>
+    <string name="settings_hide_nav_bar_detail">Deslize a partir da base para exibir por um momento</string>
     <string name="settings_favorites_source">Favoritos</string>
     <string name="settings_frequent_count">Quantos</string>
     <string name="favorites_source_manual">A lista que você mantém</string>
@@ -158,6 +165,12 @@
     <string name="settings_edge_zone_width">Largura do deslize na borda</string>
     <string name="settings_swipe_up_list">Deslizar para cima para a lista de apps</string>
     <string name="settings_swipe_up_list_detail">Empurre para cima passando do fim da tela inicial</string>
+    <string name="settings_swipe_up">Deslizar para cima</string>
+    <string name="settings_swipe_down">Deslizar para baixo</string>
+    <string name="swipe_up_app_list">Abrir a lista de apps</string>
+    <string name="swipe_up_recents">Mostrar apps recentes</string>
+    <string name="swipe_recents_needs_accessibility">Apps recentes precisam do serviço de acessibilidade</string>
+    <string name="swipe_down_notifications">Abrir as notificações</string>
     <string name="settings_quick_launch_left">Deslizar para a esquerda na parte inferior</string>
     <string name="settings_quick_launch_right">Deslizar para a direita na parte inferior</string>
     <string name="settings_quick_launch_none">Nenhum</string>
@@ -179,6 +192,7 @@
     <string name="settings_now_playing_show">Mostrar o widget Now Playing</string>
     <string name="settings_notification_access_granted">Acesso a notificações concedido</string>
     <string name="settings_notification_access_missing">Acesso a notificações não concedido</string>
+    <string name="settings_notification_access">Acesso a notificações</string>
     <string name="settings_notification_access_detail">Usado para Now Playing, contagens, o painel e o texto de notificações</string>
     <string name="settings_open_settings">Abrir configurações</string>
     <string name="settings_favorites">Favoritos</string>
@@ -496,6 +510,9 @@
     <string name="widget_clock_agenda_hours">Horas de antecedência</string>
     <string name="widget_clock_agenda_relative">Em 20 minutos</string>
     <string name="widget_clock_agenda_absolute">Às 12:30</string>
+    <string name="widget_clock_agenda_colors_show">Cores do calendário</string>
+    <string name="widget_clock_agenda_colors_hide">Sem cores</string>
+    <string name="widget_clock_agenda_calendars">Calendários</string>
     <string name="widget_clock_alarm_show">Próximo alarme</string>
     <string name="widget_clock_alarm_hide">Sem alarme</string>
     <string name="widget_clock_agenda_permission">Permitir acesso ao seu calendário</string>
@@ -735,7 +752,7 @@
     <string name="settings_hide_folder_apps">Apps só na pasta</string>
     <string name="settings_hide_folder_apps_detail">Um app numa pasta não aparece mais sob a própria letra. A busca ainda o encontra. Desativado por padrão.</string>
     <string name="settings_release_to_open">Soltar para abrir</string>
-    <string name="settings_release_to_open_detail">Deslize das letras para a lista e solte sobre um app para abri-lo. Desativado por padrão.</string>
+    <string name="settings_release_to_open_detail">Deslize das letras para a lista e solte sobre um app para abri-lo. Soltar no espaço vazio fecha a lista. Desativado por padrão.</string>
 
     <string name="settings_favorite_rules">Regras de favoritos</string>
     <string name="settings_favorite_rules_detail">Mostra ou oculta favoritos conforme o Wi-Fi, o horário, os fones ou quantas vezes foram abertos.</string>
@@ -840,7 +857,7 @@
     <string name="app_lock_backup_failed">Bloqueio aplicado, mas o registro de recuperação não pôde ser salvo fora do Deluge.</string>
     <string name="freeze_locked_app">Bloqueado — remova primeiro o bloqueio do app</string>
     <string name="app_lock_unlocking">Desbloqueando…</string>
-    <string name="freeze_limit_reached">Limite diário atingido — %1$s continua congelado até amanhã</string>
+    <string name="freeze_limit_reached">Limite diário atingido — %1$s não abrirá de novo hoje</string>
     <string name="freeze_rule_done">Regra de sono: %1$d dormindo, %2$d acordados</string>
     <string name="sleep_title">Regras de sono</string>
     <string name="sleep_add">Nova regra de sono</string>
@@ -849,7 +866,7 @@
     <string name="sleep_action_label">O que a regra faz</string>
     <string name="sleep_action_freeze">Colocar para dormir</string>
     <string name="sleep_action_thaw">Acordar</string>
-    <string name="sleep_scope_note">Vale para todos os apps da lista de congelamento. Apps protegidos (teclado, início, telefone, SMS, alarmes) nunca são tocados.</string>
+    <string name="sleep_scope_note">Vale para todos os apps da lista de congelamento. Com Proteger apps essenciais ligado, teclado, início, telefone, SMS e alarmes não são tocados.</string>
     <string name="sleep_charging">Carregamento</string>
     <string name="sleep_charging_any">Qualquer</string>
     <string name="sleep_charging_on">Durante o carregamento</string>

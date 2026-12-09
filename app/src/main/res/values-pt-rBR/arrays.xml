@@ -1,5 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string-array name="changelog_v40">
+        <item>Oculte a barra de navegação na tela inicial: Configurações › Tela inicial › Ocultar barra de navegação. Deslize para cima a partir da base para mostrá-la por um instante.</item>
+        <item>Abrir uma pasta agora pode fechar as outras pastas da tela inicial: Configurações › Tela inicial › Uma pasta por vez.</item>
+        <item>Início, Voltar e um toque no papel de parede fecham uma pasta aberta.</item>
+        <item>O widget do relógio pode marcar cada evento com a cor do calendário e escolher quais calendários mostra.</item>
+        <item>A importação de ajustes ignora entradas cujo tipo não corresponde a esta versão, informa quantas ficaram de fora e recusa um arquivo grande demais.</item>
+        <item>Depois que uma atualização renomeia a atividade principal, favoritos, regras, etiquetas, apelidos, horários de sono e limites de abertura seguem o novo nome.</item>
+        <item>Toques em um widget sob a faixa A–Z agora chegam ao widget; arrastar continua sendo da faixa.</item>
+        <item>Os limites diários de abertura contam as execuções corretamente e o aviso não diz mais que o app foi congelado.</item>
+        <item>A marca de ajustes é desenhada no fim da faixa sempre que a linha de ajustes aparece, e soltar sobre ela abre os ajustes.</item>
+        <item>Um deslize ligado às notificações agora aparece como notificações em vez de Nenhum.</item>
+        <item>Um app pausado fora do Deluge abre com o aviso do sistema em vez de não reagir.</item>
+    </string-array>
     <string-array name="changelog_v39">
         <item>As pastas podem ficar juntas numa seção própria acima do A, marcada com um ponto na tira em vez de ocupar uma letra: Configurações › Lista de apps › Pastas no topo, desativado por padrão.</item>
         <item>Um app dentro de uma pasta pode sair da própria letra e ficar só naquela pasta, e a busca ainda o encontra: Configurações › Lista de apps › Apps só na pasta, desativado por padrão.</item>

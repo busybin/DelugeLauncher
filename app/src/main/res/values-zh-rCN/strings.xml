@@ -86,6 +86,9 @@
     <string name="home_choose_favorites">选择收藏</string>
     <string name="home_folder_choose_apps">管理文件夹</string>
     <string name="home_folder_delete">删除文件夹</string>
+    <string name="folder_rename">重命名文件夹</string>
+    <string name="search_nickname_label">搜索别名</string>
+    <string name="search_nickname_hint">搜索时也能用这个名字找到</string>
     <string name="home_folder_remove_app">从文件夹中移除</string>
     <string name="home_folder_empty">空 — 长按文件夹选择应用</string>
     <string name="home_folder_name_label">文件夹名称</string>
@@ -195,6 +198,10 @@
     <string name="settings_section_top">字母停靠位置</string>
     <string name="settings_close_folder">打开应用后关闭文件夹</string>
     <string name="settings_close_folder_detail">关闭时文件夹会保持打开，直到你手动关闭</string>
+    <string name="settings_one_folder_open">同时只开一个文件夹</string>
+    <string name="settings_one_folder_open_detail">打开一个文件夹会关掉主屏上的其它文件夹</string>
+    <string name="settings_hide_nav_bar">隐藏导航栏</string>
+    <string name="settings_hide_nav_bar_detail">从底部上滑可短暂显示</string>
     <string name="settings_favorites_source">收藏来源</string>
     <string name="settings_frequent_count">显示数量</string>
     <string name="favorites_source_manual">你手动保留的列表</string>
@@ -260,6 +267,12 @@
     <string name="settings_edge_zone_width">边缘滑动宽度</string>
     <string name="settings_swipe_up_list">上滑打开应用列表</string>
     <string name="settings_swipe_up_list_detail">从主屏幕底部继续上推</string>
+    <string name="settings_swipe_up">上滑</string>
+    <string name="settings_swipe_down">下滑</string>
+    <string name="swipe_up_app_list">打开应用列表</string>
+    <string name="swipe_up_recents">显示最近任务</string>
+    <string name="swipe_recents_needs_accessibility">最近任务需要无障碍服务</string>
+    <string name="swipe_down_notifications">打开通知</string>
     <string name="settings_quick_launch_left">在屏幕底部左滑</string>
     <string name="settings_quick_launch_right">在屏幕底部右滑</string>
     <string name="settings_quick_launch_none">无</string>
@@ -281,6 +294,7 @@
     <string name="settings_now_playing_show">显示正在播放小部件</string>
     <string name="settings_notification_access_granted">已授予通知使用权</string>
     <string name="settings_notification_access_missing">未授予通知使用权</string>
+    <string name="settings_notification_access">通知访问权限</string>
     <string name="settings_notification_access_detail">用于“正在播放”、通知数量、通知面板与通知内容</string>
     <string name="settings_open_settings">打开设置</string>
     <string name="settings_favorites">收藏</string>
@@ -599,6 +613,9 @@
     <string name="widget_clock_agenda_hours">提前查看的小时数</string>
     <string name="widget_clock_agenda_relative">20 分钟后</string>
     <string name="widget_clock_agenda_absolute">12:30 开始</string>
+    <string name="widget_clock_agenda_colors_show">日历颜色</string>
+    <string name="widget_clock_agenda_colors_hide">无颜色</string>
+    <string name="widget_clock_agenda_calendars">日历</string>
     <string name="widget_clock_alarm_show">下一个闹钟</string>
     <string name="widget_clock_alarm_hide">不显示闹钟</string>
     <string name="widget_clock_agenda_permission">允许访问日历</string>
@@ -735,7 +752,7 @@
     <string name="settings_hide_folder_apps">应用只显示在文件夹里</string>
     <string name="settings_hide_folder_apps_detail">文件夹内的应用不再出现在自己的字母下，搜索仍能找到。默认关闭。</string>
     <string name="settings_release_to_open">松手即打开</string>
-    <string name="settings_release_to_open_detail">从字母条滑到列表上，在某个应用上松手就打开它。默认关闭。</string>
+    <string name="settings_release_to_open_detail">从字母条滑到列表上，在某个应用上松手就打开它；在空白处松手会收起列表。默认关闭。</string>
 
     <string name="settings_favorite_rules">收藏规则</string>
     <string name="settings_favorite_rules_detail">按 Wi-Fi、时间段、耳机或当天打开次数显示或隐藏收藏。</string>
@@ -838,7 +855,7 @@
     <string name="app_lock_backup_failed">锁已生效，但无法在 Deluge 外部保存恢复记录。</string>
     <string name="freeze_locked_app">已锁定 — 请先移除应用锁</string>
     <string name="app_lock_unlocking">正在解除锁定…</string>
-    <string name="freeze_limit_reached">今日次数已用完 — %1$s 会一直冻结到明天</string>
+    <string name="freeze_limit_reached">今日次数已用完 — %1$s 今天不能再打开</string>
     <string name="freeze_rule_done">休眠规则：%1$d 个已休眠，%2$d 个已唤醒</string>
     <string name="sleep_title">休眠规则</string>
     <string name="sleep_add">新建休眠规则</string>
@@ -847,7 +864,7 @@
     <string name="sleep_action_label">规则动作</string>
     <string name="sleep_action_freeze">让其休眠</string>
     <string name="sleep_action_thaw">唤醒</string>
-    <string name="sleep_scope_note">作用于冻结名单里的所有应用。受保护的应用（键盘、桌面、拨号、短信、闹钟）一律不会被改动。</string>
+    <string name="sleep_scope_note">作用于冻结名单里的所有应用。开启「保护必要应用」后，键盘、桌面、拨号、短信和闹钟不会被改动。</string>
     <string name="sleep_charging">充电状态</string>
     <string name="sleep_charging_any">不限</string>
     <string name="sleep_charging_on">充电时</string>

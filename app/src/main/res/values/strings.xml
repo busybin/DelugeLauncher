@@ -86,6 +86,9 @@
     <string name="home_choose_favorites">Choose favorites</string>
     <string name="home_folder_choose_apps">Manage folder</string>
     <string name="home_folder_delete">Delete folder</string>
+    <string name="folder_rename">Rename folder</string>
+    <string name="search_nickname_label">Subtitle for search</string>
+    <string name="search_nickname_hint">Also found by this name</string>
     <string name="home_folder_remove_app">Remove from folder</string>
     <string name="home_folder_empty">Empty — long-press the folder to choose apps</string>
     <string name="home_folder_name_label">Folder name</string>
@@ -214,6 +217,10 @@
     <string name="settings_section_top">Where a letter lands</string>
     <string name="settings_close_folder">Close a folder after opening an app</string>
     <string name="settings_close_folder_detail">Off leaves it open until you close it yourself</string>
+    <string name="settings_one_folder_open">One folder open at a time</string>
+    <string name="settings_one_folder_open_detail">Opening a folder closes the others on the home screen</string>
+    <string name="settings_hide_nav_bar">Hide navigation bar</string>
+    <string name="settings_hide_nav_bar_detail">Swipe up from the bottom to show it briefly</string>
     <string name="settings_favorites_source">Favorites</string>
     <string name="settings_frequent_count">How many</string>
     <string name="favorites_source_manual">The list you keep</string>
@@ -279,8 +286,14 @@
     <string name="settings_edge_band_only">Edge only beside the letters</string>
     <string name="settings_edge_band_only_detail">The side of the screen opens the app list only where the A-Z strip is, instead of all the way down. Keeps it out of the way of a widget</string>
     <string name="settings_edge_zone_width">Edge swipe width</string>
+    <string name="settings_swipe_up">Swipe up</string>
     <string name="settings_swipe_up_list">Swipe up for the app list</string>
     <string name="settings_swipe_up_list_detail">Push up past the end of the home screen</string>
+    <string name="settings_swipe_down">Swipe down</string>
+    <string name="swipe_down_notifications">Open the notifications</string>
+    <string name="swipe_up_app_list">Open the app list</string>
+    <string name="swipe_up_recents">Show recent apps</string>
+    <string name="swipe_recents_needs_accessibility">Recent apps need the accessibility service</string>
     <string name="settings_quick_launch_left">Swipe left at the bottom</string>
     <string name="settings_quick_launch_right">Swipe right at the bottom</string>
     <string name="settings_quick_launch_none">None</string>
@@ -302,6 +315,7 @@
     <string name="settings_now_playing_show">Show Now Playing widget</string>
     <string name="settings_notification_access_granted">Notification access granted</string>
     <string name="settings_notification_access_missing">Notification access not granted</string>
+    <string name="settings_notification_access">Notification access</string>
     <string name="settings_notification_access_detail">Used for Now Playing, notification counts, the panel and notification text</string>
     <string name="settings_open_settings">Open settings</string>
     <string name="settings_favorites">Favorites</string>
@@ -635,6 +649,9 @@
     <string name="widget_clock_agenda_hours">Hours to look ahead</string>
     <string name="widget_clock_agenda_relative">In 20 minutes</string>
     <string name="widget_clock_agenda_absolute">At 12:30</string>
+    <string name="widget_clock_agenda_colors_show">Calendar colors</string>
+    <string name="widget_clock_agenda_colors_hide">No colors</string>
+    <string name="widget_clock_agenda_calendars">Calendars</string>
     <string name="widget_clock_alarm_show">Next alarm</string>
     <string name="widget_clock_alarm_hide">No alarm</string>
     <string name="widget_clock_agenda_permission">Allow access to your calendar</string>
@@ -739,7 +756,7 @@
     <string name="settings_hide_folder_apps">Apps only in their folder</string>
     <string name="settings_hide_folder_apps_detail">An app in a folder no longer shows under its own letter. A search still finds it. Off by default.</string>
     <string name="settings_release_to_open">Release to open</string>
-    <string name="settings_release_to_open_detail">Slide off the letters onto the list and let go on an app to open it. Off by default.</string>
+    <string name="settings_release_to_open_detail">Slide off the letters onto the list and let go on an app to open it. Letting go on empty space closes the list. Off by default.</string>
 
     <string name="settings_favorite_rules">Favorites rules</string>
     <string name="settings_favorite_rules_detail">Show or hide favorites by Wi-Fi, time, headphones or how often they have been opened.</string>
@@ -880,7 +897,7 @@
     <string name="app_lock_backup_failed">Lock applied, but its recovery record couldn\'t be saved outside Deluge.</string>
     <string name="freeze_locked_app">Locked — remove the app lock first</string>
     <string name="app_lock_unlocking">Unlocking…</string>
-    <string name="freeze_limit_reached">Daily limit reached — %1$s stays frozen until tomorrow</string>
+    <string name="freeze_limit_reached">Daily limit reached — %1$s will not open again today</string>
     <string name="freeze_rule_done">Sleep rule: %1$d asleep, %2$d awake</string>
     <string name="sleep_title">Sleep rules</string>
     <string name="sleep_add">New sleep rule</string>
@@ -889,7 +906,7 @@
     <string name="sleep_action_label">What the rule does</string>
     <string name="sleep_action_freeze">Put to sleep</string>
     <string name="sleep_action_thaw">Wake up</string>
-    <string name="sleep_scope_note">Applies to every app on the freeze list. Protected apps (keyboard, home, dialer, SMS, alarms) are never touched.</string>
+    <string name="sleep_scope_note">Applies to every app on the freeze list. With Protect essential apps on, keyboard, home, dialer, SMS and alarms are left alone.</string>
     <string name="sleep_charging">Charging</string>
     <string name="sleep_charging_any">Any</string>
     <string name="sleep_charging_on">While charging</string>

@@ -31,6 +31,9 @@
     <string name="home_choose_favorites">Choisir les favoris</string>
     <string name="home_folder_choose_apps">Gérer le dossier</string>
     <string name="home_folder_delete">Supprimer le dossier</string>
+    <string name="folder_rename">Renommer le dossier</string>
+    <string name="search_nickname_label">Nom pour la recherche</string>
+    <string name="search_nickname_hint">La recherche le trouve aussi par ce nom</string>
     <string name="home_folder_remove_app">Retirer du dossier</string>
     <string name="home_folder_empty">Vide — appuyez longuement sur le dossier pour choisir des applications</string>
     <string name="home_folder_name_label">Nom du dossier</string>
@@ -110,6 +113,10 @@
     <string name="settings_section_top">Où arrive une lettre</string>
     <string name="settings_close_folder">Fermer un dossier après l\'ouverture d\'une application</string>
     <string name="settings_close_folder_detail">Désactivé le laisse ouvert jusqu\'à ce que vous le fermiez vous-même</string>
+    <string name="settings_one_folder_open">Une seule ouverte à la fois</string>
+    <string name="settings_one_folder_open_detail">Ouvrir un dossier ferme les autres sur l\'écran d\'accueil</string>
+    <string name="settings_hide_nav_bar">Masquer la barre de navigation</string>
+    <string name="settings_hide_nav_bar_detail">Glissez depuis le bas pour l\'afficher un instant</string>
     <string name="settings_favorites_source">Favoris</string>
     <string name="settings_frequent_count">Nombre</string>
     <string name="favorites_source_manual">La liste que vous conservez</string>
@@ -158,6 +165,12 @@
     <string name="settings_edge_zone_width">Largeur du balayage sur le bord</string>
     <string name="settings_swipe_up_list">Balayer vers le haut pour la liste des applications</string>
     <string name="settings_swipe_up_list_detail">Poussez vers le haut au-delà de la fin de l\'écran d\'accueil</string>
+    <string name="settings_swipe_up">Balayer vers le haut</string>
+    <string name="settings_swipe_down">Balayer vers le bas</string>
+    <string name="swipe_up_app_list">Ouvrir la liste des applications</string>
+    <string name="swipe_up_recents">Afficher les applications récentes</string>
+    <string name="swipe_recents_needs_accessibility">Les applications récentes nécessitent le service d\'accessibilité</string>
+    <string name="swipe_down_notifications">Ouvrir les notifications</string>
     <string name="settings_quick_launch_left">Balayer vers la gauche en bas</string>
     <string name="settings_quick_launch_right">Balayer vers la droite en bas</string>
     <string name="settings_quick_launch_none">Aucun</string>
@@ -179,6 +192,7 @@
     <string name="settings_now_playing_show">Afficher le widget Now Playing</string>
     <string name="settings_notification_access_granted">Accès aux notifications accordé</string>
     <string name="settings_notification_access_missing">Accès aux notifications non accordé</string>
+    <string name="settings_notification_access">Accès aux notifications</string>
     <string name="settings_notification_access_detail">Sert à Now Playing, aux compteurs, au panneau et au texte des notifications</string>
     <string name="settings_open_settings">Ouvrir les paramètres</string>
     <string name="settings_favorites">Favoris</string>
@@ -496,6 +510,9 @@
     <string name="widget_clock_agenda_hours">Nombre d\'heures à l\'avance</string>
     <string name="widget_clock_agenda_relative">Dans 20 minutes</string>
     <string name="widget_clock_agenda_absolute">À 12:30</string>
+    <string name="widget_clock_agenda_colors_show">Couleurs du calendrier</string>
+    <string name="widget_clock_agenda_colors_hide">Sans couleurs</string>
+    <string name="widget_clock_agenda_calendars">Calendriers</string>
     <string name="widget_clock_alarm_show">Prochaine alarme</string>
     <string name="widget_clock_alarm_hide">Aucune alarme</string>
     <string name="widget_clock_agenda_permission">Autoriser l\'accès à votre calendrier</string>
@@ -735,7 +752,7 @@
     <string name="settings_hide_folder_apps">Apps uniquement dans leur dossier</string>
     <string name="settings_hide_folder_apps_detail">Une app dans un dossier n\'apparaît plus sous sa propre lettre. La recherche la trouve encore. Désactivé par défaut.</string>
     <string name="settings_release_to_open">Relâcher pour ouvrir</string>
-    <string name="settings_release_to_open_detail">Glissez des lettres vers la liste et relâchez sur une app pour l\'ouvrir. Désactivé par défaut.</string>
+    <string name="settings_release_to_open_detail">Glissez des lettres vers la liste et relâchez sur une app pour l\'ouvrir. Relâcher dans le vide referme la liste. Désactivé par défaut.</string>
 
     <string name="settings_favorite_rules">Règles des favoris</string>
     <string name="settings_favorite_rules_detail">Affiche ou masque des favoris selon le Wi-Fi, l\'heure, le casque ou le nombre d\'ouvertures.</string>
@@ -840,7 +857,7 @@
     <string name="app_lock_backup_failed">Verrouillage appliqué, mais son enregistrement de récupération n’a pas pu être sauvegardé hors de Deluge.</string>
     <string name="freeze_locked_app">Verrouillée — retirez d’abord le verrou de l’application</string>
     <string name="app_lock_unlocking">Déverrouillage…</string>
-    <string name="freeze_limit_reached">Limite du jour atteinte — %1$s reste gelée jusqu\'à demain</string>
+    <string name="freeze_limit_reached">Limite du jour atteinte — %1$s ne s\'ouvrira plus aujourd\'hui</string>
     <string name="freeze_rule_done">Règle de veille : %1$d en veille, %2$d réveillées</string>
     <string name="sleep_title">Règles de veille</string>
     <string name="sleep_add">Nouvelle règle de veille</string>
@@ -849,7 +866,7 @@
     <string name="sleep_action_label">Action de la règle</string>
     <string name="sleep_action_freeze">Mettre en veille</string>
     <string name="sleep_action_thaw">Réveiller</string>
-    <string name="sleep_scope_note">S\'applique à toutes les applis de la liste de gel. Les applis protégées (clavier, accueil, téléphone, SMS, alarmes) ne sont jamais touchées.</string>
+    <string name="sleep_scope_note">S\'applique à toutes les applis de la liste de gel. Avec Protection des applis essentielles activée, clavier, accueil, téléphone, SMS et alarmes ne sont pas touchés.</string>
     <string name="sleep_charging">Recharge</string>
     <string name="sleep_charging_any">Peu importe</string>
     <string name="sleep_charging_on">Pendant la recharge</string>
