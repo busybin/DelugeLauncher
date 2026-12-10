@@ -55,6 +55,7 @@ import dev.delugelauncher.data.FavoriteRuleAction
 import dev.delugelauncher.data.FavoriteRuleHeadset
 import dev.delugelauncher.data.FavoriteRuleWifi
 import dev.delugelauncher.data.Folder
+import dev.delugelauncher.data.dailyLimitApplies
 import dev.delugelauncher.data.folderIdFromToken
 import dev.delugelauncher.ui.common.AppIcon
 import dev.delugelauncher.ui.common.DelugeIcons
@@ -499,8 +500,9 @@ private fun RuleEditor(
             }
 
             // A folder has no launch to count: opening it is not an app launch, so the
-            // limit was shown, set and silently ignored. Only offer it for app tokens.
-            if (favoriteTokens.none { folderIdFromToken(it) != null }) item {
+            // limit was shown, set and silently ignored. Judged on what this rule picked,
+            // not on what the home screen offers — a rule naming only folders drops the row.
+            if (dailyLimitApplies(tokens)) item {
                 Spacer(Modifier.size(8.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),

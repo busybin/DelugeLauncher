@@ -36,6 +36,16 @@ fun folderToken(id: String) = "$FOLDER_TOKEN_PREFIX$id"
 fun folderIdFromToken(token: String): String? =
     if (token.startsWith(FOLDER_TOKEN_PREFIX)) token.removePrefix(FOLDER_TOKEN_PREFIX) else null
 
+/**
+ * Whether a rule's daily open limit has anything to count.
+ *
+ * Opening a folder is not an app launch, and the counter is keyed by package, so a rule that
+ * names only folders would show a limit that never fires. A rule that names any app still
+ * counts that app's launches, so it keeps the switch.
+ */
+fun dailyLimitApplies(tokens: Collection<String>): Boolean =
+    tokens.isEmpty() || tokens.any { folderIdFromToken(it) == null }
+
 internal fun foldersToJson(folders: List<Folder>): String {
     val array = JSONArray()
     folders.forEach { folder ->

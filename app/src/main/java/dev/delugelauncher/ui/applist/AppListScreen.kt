@@ -463,8 +463,10 @@ fun AppListScreen(
         if (!searching) {
             // The letters the finger last picked point into the rows of the filtered list.
             // Clearing the query swaps the rows back for the whole list an instant later, and
-            // a stale placement would scroll straight back to that old letter.
-            if (leftSearch) scrub.clearPlacement()
+            // a stale placement would scroll straight back to that old letter. A placement
+            // still under a finger is left alone: the letter it points at is the one being
+            // touched, not something the list changed underneath.
+            if (leftSearch || !scrub.active) scrub.clearPlacement()
             displayModel = model
             displayTerm = ""
             return@LaunchedEffect

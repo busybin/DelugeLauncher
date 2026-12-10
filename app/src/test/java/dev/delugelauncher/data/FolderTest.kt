@@ -86,4 +86,21 @@ class FolderTest {
         assertEquals(folders, foldersFromJson(foldersToJson(folders)))
         assertEquals(false, foldersFromJson("""[{"id":"1","name":"Old","apps":["a/A"]}]""").single().nowPlaying)
     }
+    @Test
+    fun `a daily limit is offered to rules that name an app`() {
+        assertTrue(dailyLimitApplies(listOf("com.example.app/com.example.app.MainActivity")))
+        assertTrue(
+            dailyLimitApplies(
+                listOf(folderToken("1"), "com.example.app/com.example.app.MainActivity")
+            )
+        )
+        // Nothing picked yet is not the same as folders only: the switch stays for the apps
+        // that may still be picked.
+        assertTrue(dailyLimitApplies(emptyList()))
+    }
+
+    @Test
+    fun `a daily limit is left out of a rule that names only folders`() {
+        assertEquals(false, dailyLimitApplies(listOf(folderToken("1"), folderToken("2"))))
+    }
 }
