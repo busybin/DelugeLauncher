@@ -22,7 +22,7 @@ class FreezeBackupTest {
             applied = setOf("com.example.notes"),
             rows = mapOf(
                 "com.example.notes" to FreezeRow(
-                    label = "Notes ",
+                    label = "Notes",
                     component = "com.example.notes/.Main",
                 ),
             ),
