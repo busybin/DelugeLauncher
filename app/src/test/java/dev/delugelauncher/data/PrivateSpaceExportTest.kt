@@ -220,7 +220,7 @@ class PrivateSpaceExportTest {
 
     @Test
     fun `a corner button holding a private key is left out entirely`() {
-        // The slot the empty slot missing: without this the button's private app went
+        // The empty slot: without this the button's private app went
         // into the backup in clear text while the user was told nothing was omitted.
         assertNull(stripPrivateSpaceFromExport(PREF_CORNER_BUTTON_KEY, bPrivate, strip))
     }

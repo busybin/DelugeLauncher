@@ -174,7 +174,7 @@ class ReleaseToLaunchTest {
 
     @Test
     fun `letting go on the settings cell opens the settings with release to open off`() {
-        // The bug the trap: the cell is drawn by the settings row, not by the
+        // The trap: the cell is drawn by the settings row, not by the
         // release switch, so gating the release on that switch left a visible cell that only
         // parked the list. The cell decides; the switch only governs releasing onto the list.
         val letters = listOf("A", "B", SETTINGS_LETTER)
