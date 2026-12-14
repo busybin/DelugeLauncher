@@ -9,6 +9,7 @@ package dev.delugelauncher.data
 internal val IMPORT_TYPES: Map<String, String> = mapOf(
     "hidden_apps" to "stringSet",
     "frequent_excluded" to "stringSet",
+    "frequent_pinned" to "stringSet",
     "favorites_order" to "string",
     "folders_json" to "string",
     "favorite_rules_json" to "string",
@@ -68,6 +69,9 @@ internal val IMPORT_TYPES: Map<String, String> = mapOf(
     "now_playing_enabled" to "boolean",
     "widget_id" to "int",
     "widget_position" to "int",
+    "home_layout" to "string",
+    "lone_widget_heights" to "string",
+    "az_clear_of_widgets" to "boolean",
     "widget_height_dp" to "int",
     "default_prompt_dismissed" to "boolean",
     "widget_ids" to "string",

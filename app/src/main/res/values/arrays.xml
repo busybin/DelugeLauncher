@@ -1,5 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string-array name="changelog_v41">
+        <item>Keep a most-used app on the home screen: the star in the app list pins it, and its menu offers Keep on home screen. Pinned rows stay put while the counted ones move around them.</item>
+        <item>The widget, Now Playing and a widget given its own spot can be moved among the favorites in edit mode, and a widget\'s menu can move it past its neighbours or give it a spot of its own.</item>
+        <item>The A-Z strip\'s automatic range stays between the widgets above and below the favorites, and can be turned off: Settings › A-Z strip › Keep the letters clear of widgets.</item>
+        <item>An empty widget slot is a compact placeholder instead of a full-size box.</item>
+        <item>An SVG image chosen from the gallery works as an app or folder icon.</item>
+        <item>A folder\'s rows can be dragged from anywhere on the row, and the drag no longer breaks halfway through.</item>
+        <item>Screenshot mode hides the navigation bar too.</item>
+        <item>A tap on the wallpaper closes an open folder at once, with no pause.</item>
+        <item>The edge strip\'s bottom stays live when quick launch is off, and the search button gets its own taps.</item>
+        <item>With no apps at all, pushing past the alphabet lands on the settings row.</item>
+        <item>The A-Z strip\'s letters and the status bar icons follow the text colour, so a light wallpaper no longer swallows them.</item>
+    </string-array>
     <string-array name="changelog_v40">
         <item>Hide the navigation bar on the home screen: Settings › Home screen › Hide navigation bar. Swipe up from the bottom to show it briefly.</item>
         <item>Opening a folder can now close the other home folders: Settings › Home screen › One folder open at a time.</item>
