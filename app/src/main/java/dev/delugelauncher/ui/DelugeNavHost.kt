@@ -698,28 +698,31 @@ fun DelugeNavHost(
     // frozen or suspended app reads null too, and that is temporary: only an id whose package
     // is actually gone goes, while one whose package is still installed stays for the unfreeze.
     // Ids from before the provider mapping existed name no package and keep the old answer.
-    LaunchedEffect(widgetIds, widgetProviders) {
+    LaunchedEffect(widgetIds, widgetProviders, freezeApplied) {
         if (widgetIds.isEmpty()) return@LaunchedEffect
         // The provider map arrives on its own flow: cleaning while it is still empty would
         // mistake "mapping not here yet" for "package uninstalled" and delete live widgets.
         if (widgetIds.any { !widgetProviders.containsKey(it) }) return@LaunchedEffect
         val manager = AppWidgetManager.getInstance(context)
         val pm = context.packageManager
-        fun packageGone(packageName: String): Boolean = try {
-            pm.getPackageInfo(packageName, 0)
-            false
-        } catch (e: PackageManager.NameNotFoundException) {
-            true
-        } catch (e: Exception) {
-            // Not an absence: a hidden or cross-profile package can throw too, and dropping
-            // its record deleted a live widget page.
-            false
+        val frozenPackages = freezeApplied.mapTo(mutableSetOf()) { FreezeTargetKey.packageName(it) }
+        fun packageGone(packageName: String): Boolean {
+            if (packageName in frozenPackages) return false
+            return try {
+                pm.getPackageInfo(packageName, 0)
+                false
+            } catch (e: PackageManager.NameNotFoundException) {
+                true
+            } catch (e: Exception) {
+                false
+            }
         }
-        app.prefs.keepWidgetIds { id ->
+        val removed = app.prefs.keepWidgetIds { id ->
             if (runCatching { manager.getAppWidgetInfo(id) }.getOrNull() != null) return@keepWidgetIds true
             val pkg = widgetProviders[id] ?: return@keepWidgetIds false
             !packageGone(pkg)
         }
+        removed.forEach { id -> runCatching { app.widgetHost.deleteAppWidgetId(id) } }
     }
     /**
      * What the widgets ask for themselves, when nobody has said otherwise by hand.
@@ -1348,7 +1351,7 @@ fun DelugeNavHost(
             } else {
                 iconOverrides[target]
             }
-            if (previous != null && !previous.startsWith(ICON_PACK_OVERRIDE_PREFIX)) {
+            if (previous != null && !previous.startsWith(ICON_PACK_OVERRIDE_PREFIX) && previous != uri.toString()) {
                 runCatching {
                     context.contentResolver.releasePersistableUriPermission(
                         Uri.parse(previous),
@@ -3154,6 +3157,15 @@ fun DelugeNavHost(
             }
 
             fun applyIcon(value: String?) {
+                val current = if (folderId != null) foldersById[folderId]?.icon else iconOverrides[key]
+                if (current != null && !current.startsWith(ICON_PACK_OVERRIDE_PREFIX) && current != value) {
+                    runCatching {
+                        context.contentResolver.releasePersistableUriPermission(
+                            Uri.parse(current),
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                        )
+                    }
+                }
                 scope.launch {
                     if (folderId != null) {
                         app.prefs.setFolderIcon(folderId, value)

@@ -55,6 +55,26 @@ class ScrubberGeometryTest {
     }
 
     @Test
+    fun `a tall span is still kept clear of a widget`() {
+        val band = ScrubberGeometry.bandForFavorites(
+            topPx = 300f, bottomPx = 1700f, viewportPx = 2000f, minHeightPx = 400f,
+            ceilingPx = 300f, floorPx = 1100f,
+        )
+        assertEquals(300f, band.topPx, 0.01f)
+        assertEquals(800f, band.heightPx, 0.01f)
+    }
+
+    @Test
+    fun `a window too small to read falls back to the whole span`() {
+        val band = ScrubberGeometry.bandForFavorites(
+            topPx = 300f, bottomPx = 1700f, viewportPx = 2000f, minHeightPx = 400f,
+            ceilingPx = 600f, floorPx = 800f,
+        )
+        assertEquals(300f, band.topPx, 0.01f)
+        assertEquals(1400f, band.heightPx, 0.01f)
+    }
+
+    @Test
     fun `a minimum taller than the screen is capped by the screen`() {
         val band = ScrubberGeometry.bandForFavorites(
             topPx = 100f, bottomPx = 200f, viewportPx = 600f, minHeightPx = 900f,

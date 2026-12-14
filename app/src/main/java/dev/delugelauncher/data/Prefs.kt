@@ -3058,10 +3058,13 @@ class Prefs(private val context: Context) {
      * removed by hand; an id restored from a backup onto a device that never had that widget
      * is the same page on first sight. Both are answered here.
      */
-    suspend fun keepWidgetIds(keep: (Int) -> Boolean) {
+    suspend fun keepWidgetIds(keep: (Int) -> Boolean): List<Int> {
+        var removed: List<Int> = emptyList()
         context.dataStore.edit { pref ->
             val current = readWidgetIds(pref)
             val kept = current.filter(keep)
+            val keptSet = kept.toSet()
+            removed = current.filterNot { it in keptSet }
             if (kept.size != current.size) {
                 pref.writeWidgetIds(kept)
                 // The provider map would otherwise keep rows for widgets that no longer
@@ -3074,6 +3077,7 @@ class Prefs(private val context: Context) {
                 }
             }
         }
+        return removed
     }
 
     suspend fun removeWidgetId(id: Int) {

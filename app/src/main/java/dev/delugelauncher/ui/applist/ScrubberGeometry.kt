@@ -91,7 +91,15 @@ object ScrubberGeometry {
         // could then never be reached. Kept on screen the way a hand-set band is.
         if (height >= minHeightPx) {
             val fitted = height.coerceAtMost(viewportPx)
-            return ScrubBand(topPx.coerceIn(0f, (viewportPx - fitted).coerceAtLeast(0f)), fitted)
+            val top = topPx.coerceIn(0f, (viewportPx - fitted).coerceAtLeast(0f))
+            val window = floorPx - ceilingPx
+            if (window >= minHeightPx && window < fitted) {
+                val capped = window.coerceAtMost(viewportPx)
+                val low = ceilingPx.coerceIn(0f, (viewportPx - capped).coerceAtLeast(0f))
+                val high = (floorPx - capped).coerceAtMost(viewportPx - capped)
+                return ScrubBand(if (high >= low) top.coerceIn(low, high) else low, capped)
+            }
+            return ScrubBand(top, fitted)
         }
         val wanted = minHeightPx.coerceAtMost(viewportPx)
         val center = (topPx + bottomPx) / 2f

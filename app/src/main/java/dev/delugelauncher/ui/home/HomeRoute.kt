@@ -63,6 +63,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -2382,10 +2383,10 @@ private fun BoxScope.HomeEdgeZones(
             // band's top.
             modifier = Modifier.align(
                 when {
-                    settings.edgeZoneBandOnly && side == EdgeSide.LEFT -> Alignment.TopStart
-                    settings.edgeZoneBandOnly -> Alignment.TopEnd
-                    side == EdgeSide.LEFT -> Alignment.CenterStart
-                    else -> Alignment.CenterEnd
+                    settings.edgeZoneBandOnly && side == EdgeSide.LEFT -> AbsoluteTopLeft
+                    settings.edgeZoneBandOnly -> AbsoluteTopRight
+                    side == EdgeSide.LEFT -> AbsoluteCenterLeft
+                    else -> AbsoluteCenterRight
                 }
             ),
         )
@@ -2854,6 +2855,14 @@ private fun freezeFolderNow(
     }
 }
 
+private val AbsoluteTopLeft = Alignment { size, _, _ -> IntOffset(0, 0) }
+
+private val AbsoluteTopRight = Alignment { size, space, _ -> IntOffset(space.width - size.width, 0) }
+
+private val AbsoluteCenterLeft = Alignment { size, space, _ -> IntOffset(0, (space.height - size.height) / 2) }
+
+private val AbsoluteCenterRight = Alignment { size, space, _ -> IntOffset(space.width - size.width, (space.height - size.height) / 2) }
+
 /** The favorites' band, worked out each time the inputs change rather than stored. */
 private fun favBandFor(
     bounds: Pair<Float, Float>?,
@@ -2862,24 +2871,32 @@ private fun favBandFor(
     widgetBlocks: List<Pair<Float, Float>> = emptyList(),
     clearOfWidgets: Boolean = false,
 ): ScrubBand? = bounds?.let { (top, bottom) ->
-    val center = (top + bottom) / 2f
-    val ceiling = if (clearOfWidgets) {
-        widgetBlocks.filter { it.second <= center }.maxOfOrNull { it.second } ?: 0f
+    val window = if (clearOfWidgets && widgetBlocks.isNotEmpty()) {
+        val inside = widgetBlocks.filter { it.second > top && it.first < bottom }.sortedBy { it.first }
+        var cursor = top
+        var bestStart = top
+        var bestEnd = bottom
+        var best = 0f
+        for (block in inside + listOf(bottom to bottom)) {
+            val gapEnd = block.first.coerceAtMost(bottom)
+            if (gapEnd - cursor > best) {
+                best = gapEnd - cursor
+                bestStart = cursor
+                bestEnd = gapEnd
+            }
+            if (block.second > cursor) cursor = block.second
+        }
+        bestStart to bestEnd
     } else {
-        0f
-    }
-    val floor = if (clearOfWidgets) {
-        widgetBlocks.filter { it.first >= center }.minOfOrNull { it.first } ?: viewportPx.toFloat()
-    } else {
-        viewportPx.toFloat()
+        0f to viewportPx.toFloat()
     }
     ScrubberGeometry.bandForFavorites(
         topPx = top,
         bottomPx = bottom,
         viewportPx = viewportPx.toFloat(),
         minHeightPx = minHeightPx,
-        ceilingPx = ceiling,
-        floorPx = floor,
+        ceilingPx = window.first,
+        floorPx = window.second,
     )
 }
 

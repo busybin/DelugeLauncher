@@ -1643,13 +1643,13 @@ fun AppListScreen(
                         Icon(
                             Icons.Filled.Search,
                             contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurface,
+                            tint = contentColor,
                         )
                         Spacer(Modifier.width(16.dp))
                         Text(
                             stringResource(R.string.applist_search_web, term),
                             style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
+                            color = contentColor,
                         )
                     }
                 }
@@ -1663,7 +1663,7 @@ fun AppListScreen(
                             else R.string.applist_empty_list
                         ),
                         style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                        color = contentColor.copy(alpha = 0.6f),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 24.dp, vertical = 32.dp),

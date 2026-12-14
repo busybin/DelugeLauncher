@@ -3,6 +3,7 @@ package dev.delugelauncher.ui.common
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
 import com.caverock.androidsvg.RenderOptions
@@ -608,12 +609,26 @@ internal fun decodeIconOverride(
         if (context.contentResolver.getType(uri) == "image/svg+xml" || looksLikeSvg(bytes)) {
             renderSvg(context, bytes)
         } else {
-            Drawable.createFromStream(ByteArrayInputStream(bytes), uri.toString())
+            decodeBoundedIcon(bytes)
         }
     }.getOrNull()
 }
 
 internal const val ICON_IMAGE_MAX_BYTES = 16 * 1024 * 1024
+
+private const val ICON_DECODE_MAX_PX = 1024
+
+internal fun decodeBoundedIcon(bytes: ByteArray): Drawable? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+    var sample = 1
+    while (bounds.outWidth / (sample * 2) >= ICON_DECODE_MAX_PX && bounds.outHeight / (sample * 2) >= ICON_DECODE_MAX_PX) {
+        sample *= 2
+    }
+    val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
+        ?: return null
+    return BitmapDrawable(bitmap)
+}
 
 private const val SVG_SNIFF_BYTES = 4096
 

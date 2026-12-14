@@ -1114,26 +1114,41 @@ fun HomeScreen(
                 var lastTapMs = 0L
                 awaitEachGesture {
                     val down = awaitFirstDown()
-                    var longPressed = false
                     var up: PointerInputChange? = null
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        if (change.isConsumed) break
-                        if (!change.pressed) {
-                            up = change
-                            break
-                        }
-                        if (!longPressed && change.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis) {
-                            longPressed = true
-                            backgroundMenuOffset = with(density) {
-                                DpOffset(change.position.x.toDp(), change.position.y.toDp())
+                    var leftTheWallpaper = false
+                    val timedOut = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id }
+                            if (change == null || change.isConsumed) {
+                                leftTheWallpaper = true
+                                return@withTimeoutOrNull
                             }
-                            backgroundMenu = true
+                            if (!change.pressed) {
+                                up = change
+                                return@withTimeoutOrNull
+                            }
+                            if ((change.position - down.position).getDistance() > viewConfiguration.touchSlop) {
+                                leftTheWallpaper = true
+                                return@withTimeoutOrNull
+                            }
                         }
+                    } == null
+                    if (timedOut) {
+                        backgroundMenuOffset = with(density) {
+                            DpOffset(down.position.x.toDp(), down.position.y.toDp())
+                        }
+                        backgroundMenu = true
+                        var stillPressed = true
+                        while (stillPressed) {
+                            val event = awaitPointerEvent()
+                            stillPressed = event.changes.any { it.pressed }
+                            event.changes.forEach { it.consume() }
+                        }
+                        return@awaitEachGesture
                     }
+                    if (leftTheWallpaper) return@awaitEachGesture
                     val released = up ?: return@awaitEachGesture
-                    if (longPressed) return@awaitEachGesture
                     val decision = backgroundTapDecision(
                         folderOpen = expandedFolders.isNotEmpty(),
                         doubleTapEnabled = doubleTap != null,
