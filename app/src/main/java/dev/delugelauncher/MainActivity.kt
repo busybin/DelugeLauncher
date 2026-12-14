@@ -58,6 +58,7 @@ import dev.delugelauncher.ui.theme.DelugeTheme
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.Job
@@ -157,7 +158,9 @@ class MainActivity : ComponentActivity() {
         // person — a phone in a car mount wants it anyway.
         val rotatesByDefault = resources.configuration.smallestScreenWidthDp >= TABLET_WIDTH_DP
         val app = application as DelugeApp
-        val navBarState = app.prefs.hideNavBar.stateIn(
+        val navBarState = combine(app.prefs.hideNavBar, app.prefs.screenshotMode) { hide, shot ->
+            hide || shot
+        }.stateIn(
             lifecycleScope,
             SharingStarted.Eagerly,
             false,
