@@ -1131,4 +1131,13 @@
     <string name="folder_open_label">Abrir pasta, %1$d apps</string>
     <string name="settings_strip_follows">A barra acompanha além das pontas</string>
     <string name="settings_strip_follows_detail">Arrastar além do A ou do Z mantém as letras sob o dedo e a lista aberta; depois do Z a lista vai para depois da última letra.</string>
+    <string name="action_keep_on_home">Manter na tela inicial</string>
+    <string name="settings_az_clear_widgets">Manter as letras longe dos widgets</string>
+    <string name="settings_az_clear_widgets_detail">O intervalo automático da faixa A-Z fica entre os widgets acima e abaixo dos seus favoritos</string>
+    <string name="widget_move_down">Mover para baixo</string>
+    <string name="widget_move_left">Mover para a esquerda</string>
+    <string name="widget_move_right">Mover para a direita</string>
+    <string name="widget_move_up">Mover para cima</string>
+    <string name="widget_place_alone">Dar um lugar só para ele</string>
+    <string name="widget_place_with_others">Voltar com os outros widgets</string>
 </resources>

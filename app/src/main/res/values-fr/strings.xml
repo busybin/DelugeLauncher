@@ -1131,4 +1131,13 @@
     <string name="folder_open_label">Ouvrir le dossier, %1$d applis</string>
     <string name="settings_strip_follows">La barre suit au-delà des extrémités</string>
     <string name="settings_strip_follows_detail">Faire glisser au-delà de A ou de Z garde les lettres sous le doigt et laisse la liste ouverte ; au-delà de Z, la liste passe après la dernière lettre.</string>
+    <string name="action_keep_on_home">Garder sur l\'écran d\'accueil</string>
+    <string name="settings_az_clear_widgets">Garder les lettres à l\'écart des widgets</string>
+    <string name="settings_az_clear_widgets_detail">La plage automatique de la bande A-Z reste entre les widgets au-dessus et au-dessous de vos favoris</string>
+    <string name="widget_move_down">Déplacer vers le bas</string>
+    <string name="widget_move_left">Déplacer vers la gauche</string>
+    <string name="widget_move_right">Déplacer vers la droite</string>
+    <string name="widget_move_up">Déplacer vers le haut</string>
+    <string name="widget_place_alone">Lui donner sa propre place</string>
+    <string name="widget_place_with_others">Le remettre avec les autres widgets</string>
 </resources>

@@ -1,5 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string-array name="changelog_v41">
+        <item>Gardez une app parmi les plus utilisées sur l\'écran d\'accueil : l\'étoile dans la liste des applications l\'épingle, et son menu propose Garder sur l\'écran d\'accueil. Les lignes épinglées ne bougent pas pendant que les lignes comptées se déplacent autour.</item>
+        <item>Le widget, Lecture en cours et un widget doté de sa propre place peuvent être déplacés parmi les favoris en mode édition, et le menu d\'un widget peut le faire passer devant ses voisins ou lui donner sa propre place.</item>
+        <item>La plage automatique de la bande A-Z reste entre les widgets au-dessus et au-dessous des favoris, et peut être désactivée : Réglages › Bande A–Z › Garder les lettres à l\'écart des widgets.</item>
+        <item>Les réglages de hauteur du widget n\'apparaissent que s\'il y a un widget.</item>
+        <item>Un emplacement de widget vide est un repère compact au lieu d\'un bloc de taille pleine.</item>
+        <item>Une image SVG choisie dans la galerie sert d\'icône d\'application ou de dossier.</item>
+        <item>Les lignes d\'un dossier peuvent être déplacées depuis n\'importe où sur la ligne, et le glissement ne s\'interrompt plus en cours de route.</item>
+        <item>Le mode capture d\'écran masque aussi la barre de navigation.</item>
+        <item>Un appui sur le fond d\'écran ferme aussitôt le dossier ouvert, sans délai.</item>
+        <item>Le bas de la bande latérale reste actif quand le lancement rapide est désactivé, et le bouton de recherche reçoit ses propres appuis.</item>
+        <item>Sans aucune application, pousser au-delà de l\'alphabet mène à la ligne des réglages.</item>
+        <item>L\'action de glissement vers le bas n\'exécute plus de valeur par défaut inventée à la première image.</item>
+        <item>Les lettres de la bande A-Z et les icônes de la barre d\'état suivent la couleur du texte, si bien qu\'un fond clair ne les masque plus.</item>
+        <item>Le widget horloge lit les calendriers visibles une seule fois pour toutes ses instances au lieu d\'une fois par widget.</item>
+    </string-array>
     <string-array name="changelog_v40">
         <item>Masquez la barre de navigation de l\'accueil : Réglages › Écran d\'accueil › Masquer la barre de navigation. Balayez vers le haut depuis le bas pour l\'afficher un instant.</item>
         <item>Ouvrir un dossier peut fermer les autres dossiers de l\'accueil : Réglages › Écran d\'accueil › Un dossier à la fois.</item>

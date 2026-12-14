@@ -1129,4 +1129,13 @@
     <string name="folder_open_label">フォルダーを開く、%1$d 個のアプリ</string>
     <string name="settings_strip_follows">文字列は端を越えても追従</string>
     <string name="settings_strip_follows_detail">A や Z を越えてドラッグすると文字列が指についてきて、リストは開いたままです。Z を越えると最後の文字の先へ進みます。</string>
+    <string name="action_keep_on_home">ホーム画面に残す</string>
+    <string name="settings_az_clear_widgets">文字をウィジェットに重ねない</string>
+    <string name="settings_az_clear_widgets_detail">A-Zバーの自動範囲は、お気に入りの上と下のウィジェットの間に収まります</string>
+    <string name="widget_move_down">下へ移動</string>
+    <string name="widget_move_left">左へ移動</string>
+    <string name="widget_move_right">右へ移動</string>
+    <string name="widget_move_up">上へ移動</string>
+    <string name="widget_place_alone">単独の場所に置く</string>
+    <string name="widget_place_with_others">他のウィジェットの位置に戻す</string>
 </resources>

@@ -1131,4 +1131,13 @@
     <string name="folder_open_label">Abrir carpeta, %1$d apps</string>
     <string name="settings_strip_follows">La barra sigue más allá de los extremos</string>
     <string name="settings_strip_follows_detail">Arrastrar más allá de A o de Z mantiene las letras bajo el dedo y deja la lista abierta; más allá de Z la lista sigue después de la última letra.</string>
+    <string name="action_keep_on_home">Mantener en la pantalla de inicio</string>
+    <string name="settings_az_clear_widgets">Mantener las letras fuera de los widgets</string>
+    <string name="settings_az_clear_widgets_detail">El rango automático de la barra A-Z se queda entre los widgets de arriba y de abajo de tus favoritos</string>
+    <string name="widget_move_down">Mover hacia abajo</string>
+    <string name="widget_move_left">Mover a la izquierda</string>
+    <string name="widget_move_right">Mover a la derecha</string>
+    <string name="widget_move_up">Mover hacia arriba</string>
+    <string name="widget_place_alone">Darle su propio sitio</string>
+    <string name="widget_place_with_others">Devolverlo junto a los demás widgets</string>
 </resources>

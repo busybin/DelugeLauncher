@@ -1,5 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string-array name="changelog_v41">
+        <item>Mantenha um dos apps mais usados na tela inicial: a estrela na lista de apps o fixa, e o menu dele oferece Manter na tela inicial. As linhas fixadas ficam no lugar enquanto as contadas se movem ao redor.</item>
+        <item>O widget, o Tocando agora e um widget com lugar próprio podem ser movidos entre os favoritos no modo de edição, e o menu de um widget pode movê-lo para além dos vizinhos ou dar um lugar só para ele.</item>
+        <item>O intervalo automático da faixa A-Z fica entre os widgets acima e abaixo dos favoritos, e pode ser desligado: Ajustes › Faixa A–Z › Manter as letras longe dos widgets.</item>
+        <item>Os controles de altura do widget só aparecem quando existe um widget.</item>
+        <item>Um espaço de widget vazio é um marcador compacto em vez de uma caixa de tamanho cheio.</item>
+        <item>Uma imagem SVG escolhida na galeria funciona como ícone de app ou de pasta.</item>
+        <item>As linhas de uma pasta podem ser arrastadas de qualquer ponto da linha, e o arrasto não para mais no meio.</item>
+        <item>O modo captura de tela também esconde a barra de navegação.</item>
+        <item>Um toque no papel de parede fecha a pasta aberta na hora, sem pausa.</item>
+        <item>A parte de baixo da faixa lateral continua ativa com o início rápido desligado, e o botão de busca recebe os próprios toques.</item>
+        <item>Sem nenhum app, empurrar além do alfabeto leva à linha de ajustes.</item>
+        <item>A ação de deslizar para baixo não executa mais um valor padrão inventado no primeiro quadro.</item>
+        <item>As letras da faixa A-Z e os ícones da barra de status seguem a cor do texto, então um papel de parede claro não os esconde mais.</item>
+        <item>O widget de relógio lê os calendários visíveis uma vez para todas as suas instâncias em vez de uma vez por widget.</item>
+    </string-array>
     <string-array name="changelog_v40">
         <item>Oculte a barra de navegação na tela inicial: Configurações › Tela inicial › Ocultar barra de navegação. Deslize para cima a partir da base para mostrá-la por um instante.</item>
         <item>Abrir uma pasta agora pode fechar as outras pastas da tela inicial: Configurações › Tela inicial › Uma pasta por vez.</item>

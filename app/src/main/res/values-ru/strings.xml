@@ -1143,4 +1143,13 @@
     <string name="folder_open_label">Открыть папку, %1$d приложений</string>
     <string name="settings_strip_follows">Полоса следует за пальцем за краями</string>
     <string name="settings_strip_follows_detail">Если потянуть за A или за Z, буквы идут за пальцем, а список остаётся открыт; за Z список уходит дальше последней буквы.</string>
+    <string name="action_keep_on_home">Оставить на главном экране</string>
+    <string name="settings_az_clear_widgets">Держать буквы в стороне от виджетов</string>
+    <string name="settings_az_clear_widgets_detail">Автоматический диапазон панели A-Z остаётся между виджетами над избранным и под ним</string>
+    <string name="widget_move_down">Переместить вниз</string>
+    <string name="widget_move_left">Переместить влево</string>
+    <string name="widget_move_right">Переместить вправо</string>
+    <string name="widget_move_up">Переместить вверх</string>
+    <string name="widget_place_alone">Дать собственное место</string>
+    <string name="widget_place_with_others">Вернуть к остальным виджетам</string>
 </resources>

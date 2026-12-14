@@ -1,5 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string-array name="changelog_v41">
+        <item>Mantén una app de las más usadas en la pantalla de inicio: la estrella de la lista de apps la fija, y su menú ofrece Mantener en la pantalla de inicio. Las filas fijadas se quedan quietas mientras las contadas se mueven a su alrededor.</item>
+        <item>El widget, Reproduciendo ahora y un widget con sitio propio se pueden mover entre los favoritos en modo edición, y el menú de un widget puede moverlo más allá de sus vecinos o darle un sitio propio.</item>
+        <item>El rango automático de la barra A-Z se mantiene entre los widgets de arriba y de abajo de los favoritos, y se puede desactivar: Ajustes › Barra A–Z › Mantener las letras fuera de los widgets.</item>
+        <item>Los controles de altura del widget solo aparecen cuando hay un widget.</item>
+        <item>Una ranura de widget vacía es un marcador compacto en vez de una caja de tamaño completo.</item>
+        <item>Una imagen SVG elegida de la galería funciona como icono de app o de carpeta.</item>
+        <item>Las filas de una carpeta se pueden arrastrar desde cualquier punto de la fila, y el arrastre ya no se corta a mitad.</item>
+        <item>El modo captura de pantalla también oculta la barra de navegación.</item>
+        <item>Un toque en el fondo de pantalla cierra la carpeta abierta al instante, sin pausa.</item>
+        <item>La parte inferior de la barra lateral sigue activa con el inicio rápido desactivado, y el botón de búsqueda recibe sus propios toques.</item>
+        <item>Sin ninguna app, empujar más allá del alfabeto lleva a la fila de ajustes.</item>
+        <item>La acción de deslizar hacia abajo ya no ejecuta un valor por defecto inventado en el primer fotograma.</item>
+        <item>Las letras de la barra A-Z y los iconos de la barra de estado siguen el color del texto, así un fondo claro ya no los oculta.</item>
+        <item>El widget de reloj lee los calendarios visibles una vez para todas sus instancias en vez de una vez por widget.</item>
+    </string-array>
     <string-array name="changelog_v40">
         <item>Oculta la barra de navegación en la pantalla de inicio: Ajustes › Pantalla de inicio › Ocultar barra de navegación. Desliza hacia arriba desde abajo para mostrarla un momento.</item>
         <item>Abrir una carpeta puede cerrar las demás carpetas del inicio: Ajustes › Pantalla de inicio › Una carpeta a la vez.</item>

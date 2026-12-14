@@ -1155,4 +1155,13 @@
     <string name="folder_open_label">فتح المجلد، %1$d تطبيقات</string>
     <string name="settings_strip_follows">يتابع الشريط بعد الطرفين</string>
     <string name="settings_strip_follows_detail">سحب الشريط بعد A أو Z يُبقي الحروف تحت إصبعك ويُبقي القائمة مفتوحة؛ وبعد Z تنتقل القائمة إلى ما يلي الحرف الأخير.</string>
+    <string name="action_keep_on_home">الإبقاء في الشاشة الرئيسية</string>
+    <string name="settings_az_clear_widgets">إبقاء الحروف بعيدًا عن الأدوات</string>
+    <string name="settings_az_clear_widgets_detail">يبقى النطاق التلقائي لشريط A-Z بين الأدوات أعلى مفضّلتك وأسفلها</string>
+    <string name="widget_move_down">نقل إلى الأسفل</string>
+    <string name="widget_move_left">نقل إلى اليسار</string>
+    <string name="widget_move_right">نقل إلى اليمين</string>
+    <string name="widget_move_up">نقل إلى الأعلى</string>
+    <string name="widget_place_alone">إعطاؤها مكانًا خاصًا بها</string>
+    <string name="widget_place_with_others">إعادتها مع بقية الأدوات</string>
 </resources>
