@@ -13,6 +13,8 @@ shizuku = "13.1.5"
 hiddenApiBypass = "6.1"
 # Dhizuku shares the device owner with this app through delegated package access.
 dhizuku = "2.7.0"
+# Renders SVG images chosen from the gallery as app icons.
+androidsvg = "1.4"
 
 junit = "4.13.2"
 json = "20260814"
@@ -36,6 +38,7 @@ shizuku-api = { group = "dev.rikka.shizuku", name = "api", version.ref = "shizuk
 shizuku-provider = { group = "dev.rikka.shizuku", name = "provider", version.ref = "shizuku" }
 hiddenapi-bypass = { group = "org.lsposed.hiddenapibypass", name = "hiddenapibypass", version.ref = "hiddenApiBypass" }
 dhizuku-api = { group = "io.github.iamr0s", name = "Dhizuku-API", version.ref = "dhizuku" }
+androidsvg = { group = "com.caverock", name = "androidsvg-aar", version.ref = "androidsvg" }
 
 androidx-compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "composeBom" }
 androidx-compose-ui = { group = "androidx.compose.ui", name = "ui" }

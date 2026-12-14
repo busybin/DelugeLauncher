@@ -54,6 +54,8 @@ Version 2.0:
     androidx.emoji2, androidx.autofill, androidx.customview, androidx.profileinstaller,
     androidx.savedstate, androidx.tracing, androidx.graphics, androidx.window)
   * Kotlin standard library and kotlinx-coroutines
+  * AndroidSVG (com.caverock:androidsvg-aar), by Caverock, for drawing SVG
+    images chosen as app icons
 
 It also bundles the Shizuku API and provider (dev.rikka.shizuku:api,
 dev.rikka.shizuku:provider), by Rikka, under the MIT License. They are used to run

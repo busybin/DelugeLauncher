@@ -132,6 +132,7 @@ import dev.delugelauncher.media.isListenerEnabled
 import dev.delugelauncher.service.FreezeAutoService
 import dev.delugelauncher.service.SystemUi
 import dev.delugelauncher.ui.common.IconPickerScreen
+import dev.delugelauncher.ui.common.ICON_PACK_OVERRIDE_PREFIX
 import dev.delugelauncher.ui.common.rememberAppLockRequest
 import dev.delugelauncher.ui.common.IconStyle
 import dev.delugelauncher.ui.common.LocalIconConfig
@@ -1341,6 +1342,19 @@ fun DelugeNavHost(
                 context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             val folderId = folderIdFromToken(target)
+            val previous = if (folderId != null) {
+                folders.firstOrNull { it.id == folderId }?.icon
+            } else {
+                iconOverrides[target]
+            }
+            if (previous != null && !previous.startsWith(ICON_PACK_OVERRIDE_PREFIX)) {
+                runCatching {
+                    context.contentResolver.releasePersistableUriPermission(
+                        Uri.parse(previous),
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                    )
+                }
+            }
             scope.launch {
                 if (folderId != null) {
                     app.prefs.setFolderIcon(folderId, uri.toString())
@@ -3154,7 +3168,7 @@ fun DelugeNavHost(
                 },
                 onPickFromGallery = {
                     pendingIconTarget = key
-                    pickImageLauncher.launch(arrayOf("image/*"))
+                    pickImageLauncher.launch(arrayOf("image/*", "image/svg+xml"))
                 },
                 onResetIcon = {
                     applyIcon(null)

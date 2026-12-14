@@ -128,6 +128,7 @@ dependencies {
     implementation(libs.androidx.compose.material.icons.core)
 
     implementation(libs.androidx.datastore.preferences)
+    implementation(libs.androidsvg)
 
     // Freezing apps needs either root or a Shizuku-authorized shell.
     implementation(libs.shizuku.api)

@@ -2,6 +2,11 @@
 package dev.delugelauncher.ui.common
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.BitmapDrawable
+import com.caverock.androidsvg.RenderOptions
+import com.caverock.androidsvg.SVG
 import android.graphics.Rect
 import android.graphics.drawable.Drawable
 import android.net.Uri
@@ -9,6 +14,8 @@ import android.util.LruCache
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import kotlin.math.roundToInt
+import java.io.ByteArrayInputStream
+import java.io.InputStream
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -54,7 +61,6 @@ import kotlinx.coroutines.yield
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
-/** Per-app icon overrides are stored either as a gallery `content://` URI or as `pack:<pkg>:<drawable>`. */
 const val ICON_PACK_OVERRIDE_PREFIX = "pack:"
 
 fun encodePackOverride(packPackage: String, drawableName: String) =
@@ -102,7 +108,6 @@ private object IconCache {
      */
     fun clear() = cache.evictAll()
 
-    /** Only one package's rows: a single update must not empty the whole cache. */
     fun clearPackage(packageName: String) {
         cache.snapshot().keys
             .filter { cacheKeyPackage(it) == packageName }
@@ -110,7 +115,6 @@ private object IconCache {
     }
 }
 
-/** The package a cache key belongs to: the app key is `package/class`, before the first `|`. */
 private fun cacheKeyPackage(key: String): String {
     val head = key.substringBefore('|')
     if (head.startsWith("shortcut:")) return ""
@@ -200,7 +204,6 @@ private object IconDiskCache {
         runCatching { dir(context).deleteRecursively(); dir(context).mkdirs() }
     }
 
-    /** Only one package's files: names carry their package prefix for exactly this. */
     fun clearPackage(context: Context, packageName: String) {
         val safe = packageName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(64)
         runCatching {
@@ -213,7 +216,6 @@ private object IconDiskCache {
     // directory is nowhere near the cap. The cap is still enforced whenever it is checked.
     private var lastSweepMs = 0L
 
-    /** Drops the stalest files until the directory fits. Runs rarely; keep it simple. */
     fun sweep(context: Context) {
         val now = System.currentTimeMillis()
         runCatching {
@@ -267,7 +269,6 @@ private fun iconCacheKey(
     style: IconStyle,
 ) = "${app.key}|${app.componentName.className}|$iconPack|$override|$px|${style.shape}|${style.themed}|${style.background}"
 
-/** Everything about how an icon is drawn that is not the icon itself. */
 @Immutable
 data class IconStyle(
     val shape: IconShape,
@@ -379,7 +380,6 @@ suspend fun warmIconCache(
     }
 }
 
-/** Big enough that per-task overhead stays negligible against a drawable decode. */
 private const val CHUNK_SIZE = 16
 
 /**
@@ -392,16 +392,12 @@ private const val CHUNK_SIZE = 16
 data class IconConfig(
     val pack: String?,
     val overrides: Map<String, String>,
-    /** False draws no icons at all, for people who want the list to be nothing but names. */
     val showIcons: Boolean,
-    /** Draw the monochrome layer, tinted, instead of the app's own colors. */
     val themed: Boolean,
-    /** Whether an app showing notifications is badged with how many. */
     val notificationBadges: Boolean,
     val shape: IconShape,
 )
 
-/** Null until the lock list has loaded; then the keys the launcher must not advertise. */
 val LocalLockedApps = staticCompositionLocalOf<Set<String>?> { null }
 
 val LocalIconConfig = staticCompositionLocalOf {
@@ -608,11 +604,50 @@ internal fun decodeIconOverride(
 
     else -> runCatching {
         val uri = Uri.parse(override)
-        context.contentResolver.openInputStream(uri)?.use { stream ->
-            Drawable.createFromStream(stream, uri.toString())
+        val bytes = context.contentResolver.openInputStream(uri)?.use { readIconBytes(it) } ?: return@runCatching null
+        if (context.contentResolver.getType(uri) == "image/svg+xml" || looksLikeSvg(bytes)) {
+            renderSvg(context, bytes)
+        } else {
+            Drawable.createFromStream(ByteArrayInputStream(bytes), uri.toString())
         }
     }.getOrNull()
 }
+
+internal const val ICON_IMAGE_MAX_BYTES = 16 * 1024 * 1024
+
+private const val SVG_SNIFF_BYTES = 4096
+
+internal fun looksLikeSvg(bytes: ByteArray): Boolean =
+    String(bytes, 0, minOf(bytes.size, SVG_SNIFF_BYTES), Charsets.UTF_8).contains("<svg", ignoreCase = true)
+
+internal fun readIconBytes(stream: InputStream, maxBytes: Int = ICON_IMAGE_MAX_BYTES): ByteArray? {
+    val out = java.io.ByteArrayOutputStream()
+    val chunk = ByteArray(8 * 1024)
+    var total = 0
+    while (true) {
+        val n = stream.read(chunk)
+        if (n < 0) break
+        total += n
+        if (total > maxBytes) return null
+        out.write(chunk, 0, n)
+    }
+    return out.toByteArray()
+}
+
+private fun renderSvg(context: Context, bytes: ByteArray): Drawable? {
+    val svg = SVG.getFromInputStream(ByteArrayInputStream(bytes))
+    if (svg.documentViewBox == null && svg.documentWidth > 0 && svg.documentHeight > 0) {
+        svg.setDocumentViewBox(0f, 0f, svg.documentWidth, svg.documentHeight)
+    }
+    val bitmap = Bitmap.createBitmap(SVG_ICON_PX, SVG_ICON_PX, Bitmap.Config.ARGB_8888)
+    svg.renderToCanvas(
+        Canvas(bitmap),
+        RenderOptions().viewPort(0f, 0f, SVG_ICON_PX.toFloat(), SVG_ICON_PX.toFloat()),
+    )
+    return BitmapDrawable(context.resources, bitmap)
+}
+
+private const val SVG_ICON_PX = 288
 
 private fun resolveDrawable(
     context: Context,
@@ -633,6 +668,5 @@ private fun resolveDrawable(
             }
         }
 
-/** Saturation 0: the icon keeps its lightness and loses its colour. */
 private val GrayscaleFilter: ColorFilter =
     ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
