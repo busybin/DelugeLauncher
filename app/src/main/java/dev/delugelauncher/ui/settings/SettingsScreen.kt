@@ -177,6 +177,15 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import dev.delugelauncher.ui.theme.SHADOW_STRENGTH_RANGE
 
+class AzStripSettings(
+    val visibility: AzStripVisibility,
+    val side: AzStripSide,
+    val clearOfWidgets: Boolean,
+    val onSetVisibility: (AzStripVisibility) -> Unit,
+    val onSetSide: (AzStripSide) -> Unit,
+    val onSetClearOfWidgets: (Boolean) -> Unit,
+)
+
 // SettingsScreen's state holder. Not 186 flat parameters: the Compose compiler emits a $changed
 // mask per @Composable parameter and the call site blows the JVM's 64 KB per-method limit
 // ("Method too large: ...DelugeNavHost$lambda$..."). One object keeps the call site at a single
@@ -223,9 +232,7 @@ class SettingsScreenModel(
     val scrubBubbleShape: ScrubBubbleShape,
     val rippleParams: RippleParams,
     val widgetsStacked: Boolean,
-    val azStripVisibility: AzStripVisibility,
-    val azStripSide: AzStripSide,
-    val azClearOfWidgets: Boolean,
+    val azStrip: AzStripSettings,
     val showAlphabet: Boolean,
     val sortByUsage: Boolean,
     val autoFrequentTag: Boolean,
@@ -371,9 +378,6 @@ class SettingsScreenModel(
     val onSetRippleParams: (RippleParams) -> Unit,
     val onSetWidgetsStacked: (Boolean) -> Unit,
     val onSetEdgeZoneWidth: (Int) -> Unit,
-    val onSetAzStripVisibility: (AzStripVisibility) -> Unit,
-    val onSetAzStripSide: (AzStripSide) -> Unit,
-    val onSetAzClearOfWidgets: (Boolean) -> Unit,
     val onSetShowAlphabet: (Boolean) -> Unit,
     val onSetSortByUsage: (Boolean) -> Unit,
     val onSetAppListSearch: (Boolean) -> Unit,
@@ -2065,15 +2069,15 @@ fun SettingsScreen(model: SettingsScreenModel) {
                     DialogChoiceRow(
                         labelRes = R.string.settings_az_strip_when,
                         optionLabelRes = AzStripVisibility.entries.map { it.labelRes() },
-                        selectedIndex = AzStripVisibility.entries.indexOf(azStripVisibility),
-                        onSelect = { onSetAzStripVisibility(AzStripVisibility.entries[it]) },
+                        selectedIndex = AzStripVisibility.entries.indexOf(azStrip.visibility),
+                        onSelect = { azStrip.onSetVisibility(AzStripVisibility.entries[it]) },
                     )
                     RowDivider()
                     DialogChoiceRow(
                         labelRes = R.string.settings_az_strip_side,
                         optionLabelRes = AzStripSide.entries.map { it.labelRes() },
-                        selectedIndex = AzStripSide.entries.indexOf(azStripSide),
-                        onSelect = { onSetAzStripSide(AzStripSide.entries[it]) },
+                        selectedIndex = AzStripSide.entries.indexOf(azStrip.side),
+                        onSelect = { azStrip.onSetSide(AzStripSide.entries[it]) },
                     )
                     RowDivider()
                     EdgeSideRow(edgeSide) { edgePreviewTick++; onSetEdgeSide(it) }
@@ -2081,8 +2085,8 @@ fun SettingsScreen(model: SettingsScreenModel) {
                     SwitchRowWithDetail(
                         stringResource(R.string.settings_az_clear_widgets),
                         stringResource(R.string.settings_az_clear_widgets_detail),
-                        azClearOfWidgets,
-                        onSetAzClearOfWidgets,
+                        azStrip.clearOfWidgets,
+                        azStrip.onSetClearOfWidgets,
                     )
                     RowDivider()
                     SwitchRow(

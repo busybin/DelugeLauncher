@@ -166,6 +166,7 @@ import dev.delugelauncher.ui.theme.DEFAULT_SHADOW_STRENGTH
 import dev.delugelauncher.ui.settings.ManageFavoritesScreen
 import dev.delugelauncher.ui.settings.SettingsScreen
 import dev.delugelauncher.ui.settings.SettingsScreenModel
+import dev.delugelauncher.ui.settings.AzStripSettings
 import dev.delugelauncher.ui.settings.SettingsActionsA
 import dev.delugelauncher.ui.settings.SwipeGestureRows
 import dev.delugelauncher.ui.settings.SettingsActionsB
@@ -2122,9 +2123,14 @@ fun DelugeNavHost(
                 rippleParams = rippleParams,
                 widgetsStacked = widgetsStacked,
                 edgeZoneWidthDp = edgeZoneWidthDp,
-                azStripVisibility = azStripVisibility,
-                azStripSide = azStripSide,
-                azClearOfWidgets = azClearOfWidgets,
+                azStrip = AzStripSettings(
+                    visibility = azStripVisibility,
+                    side = azStripSide,
+                    clearOfWidgets = azClearOfWidgets,
+                    onSetVisibility = actionsB.onSetAzStripVisibility,
+                    onSetSide = actionsB.onSetAzStripSide,
+                    onSetClearOfWidgets = actionsB.onSetAzClearOfWidgets,
+                ),
                 showAlphabet = showAlphabet,
                 sortByUsage = sortByUsage,
                 appListSearch = appListSearchEnabled,
@@ -2175,9 +2181,6 @@ fun DelugeNavHost(
                 onSetRippleParams = { scope.launch { app.prefs.setRippleParams(it) } },
                 onSetWidgetsStacked = { scope.launch { app.prefs.setWidgetsStacked(it) } },
                 onSetEdgeZoneWidth = actionsB.onSetEdgeZoneWidth,
-                onSetAzStripVisibility = actionsB.onSetAzStripVisibility,
-                onSetAzStripSide = actionsB.onSetAzStripSide,
-                onSetAzClearOfWidgets = actionsB.onSetAzClearOfWidgets,
                 onSetShowAlphabet = actionsB.onSetShowAlphabet,
                 onSetSortByUsage = actionsB.onSetSortByUsage,
                 autoFrequentTag = autoFrequentTag,
