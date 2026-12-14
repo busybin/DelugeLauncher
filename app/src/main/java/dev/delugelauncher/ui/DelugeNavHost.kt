@@ -76,6 +76,7 @@ import dev.delugelauncher.ui.common.NoBrickWarning
 import dev.delugelauncher.ui.common.BrickWarningState
 import dev.delugelauncher.ui.common.LocalBrickWarning
 import dev.delugelauncher.ui.common.LocalNetworkActions
+import dev.delugelauncher.ui.common.systemAnimationsOff
 import dev.delugelauncher.ui.common.rememberNetworkActions
 import dev.delugelauncher.ui.network.NetworkAppsScreen
 import dev.delugelauncher.data.AppFont
@@ -802,7 +803,8 @@ fun DelugeNavHost(
     val nightStartHour by app.prefs.nightStartHour.collectAsState(initial = 19)
     val nightEndHour by app.prefs.nightEndHour.collectAsState(initial = 7)
     val pinchToResize by app.prefs.pinchToResize.collectAsState(initial = true)
-    val reduceMotion by app.prefs.reduceMotion.collectAsState(initial = false)
+    val reduceMotionPref by app.prefs.reduceMotion.collectAsState(initial = false)
+    val reduceMotion = reduceMotionPref || systemAnimationsOff()
     val homeTwoColumnPortrait by app.prefs.homeTwoColumnPortrait.collectAsState(initial = false)
     val homeTwoColumnLandscape by app.prefs.homeTwoColumnLandscape.collectAsState(initial = true)
     val listTwoColumnPortrait by app.prefs.listTwoColumnPortrait.collectAsState(initial = false)

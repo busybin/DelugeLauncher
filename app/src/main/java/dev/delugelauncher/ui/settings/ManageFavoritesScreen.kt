@@ -47,6 +47,7 @@ import dev.delugelauncher.data.restoreConcealed
 import dev.delugelauncher.ui.common.AppIcon
 import dev.delugelauncher.R
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 
 /**
  * Pick favorites from the full app list with checkboxes, rather than relying on a
@@ -150,6 +151,8 @@ fun ManageFavoritesScreen(
                                 folder.name.ifBlank { stringResource(R.string.folder_unnamed) },
                                 style = MaterialTheme.typography.bodyLarge,
                                 modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
 
@@ -174,6 +177,8 @@ fun ManageFavoritesScreen(
                                         nameOverrides[app.key] ?: app.label,
                                         style = MaterialTheme.typography.bodyLarge,
                                         modifier = Modifier.weight(1f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
                                     if (hidden) {
                                         Icon(
@@ -225,6 +230,8 @@ fun ManageFavoritesScreen(
                                 style = MaterialTheme.typography.bodyLarge,
                                 color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
                                 modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                             Checkbox(checked = true, onCheckedChange = { onForget(key) })
                         }

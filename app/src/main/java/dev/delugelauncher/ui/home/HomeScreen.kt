@@ -191,7 +191,10 @@ import dev.delugelauncher.ui.common.pressPop
 import dev.delugelauncher.widget.WidgetPage
 import dev.delugelauncher.widget.WidgetSlot
 import dev.delugelauncher.widget.isDelugeClock
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import dev.delugelauncher.widget.WidgetSlotActions
 import dev.delugelauncher.DelugeApp
 import kotlinx.coroutines.delay
@@ -3342,6 +3345,7 @@ private fun NotificationLines(
     onFallback: () -> Unit,
 ) {
     val context = LocalContext.current
+    val dismissLabel = stringResource(R.string.notifications_dismiss)
     lines.forEach { line ->
         key(line.notificationKey) {
             val offset = remember { Animatable(0f) }
@@ -3370,6 +3374,14 @@ private fun NotificationLines(
                                 } else if (line.dismissOnOpen) {
                                     NotificationGateway.dismiss(line.notificationKey)
                                 }
+                            }
+                            .semantics {
+                                customActions = listOf(
+                                    CustomAccessibilityAction(dismissLabel) {
+                                        NotificationGateway.dismiss(line.notificationKey)
+                                        true
+                                    },
+                                )
                             }
                             .draggable(
                                 orientation = Orientation.Horizontal,

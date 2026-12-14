@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
 import dev.delugelauncher.R
 import dev.delugelauncher.data.AppInfo
 import dev.delugelauncher.data.Folder
@@ -122,6 +123,8 @@ fun FolderAppsScreen(
                             nameOverrides[app.key] ?: app.label,
                             style = MaterialTheme.typography.bodyLarge,
                             modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         Checkbox(checked = true, onCheckedChange = { onSetInFolder(app, false) })
                     } else {
@@ -134,6 +137,8 @@ fun FolderAppsScreen(
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f),
                             modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         Checkbox(checked = true, onCheckedChange = { onForget(key) })
                     }
@@ -158,6 +163,8 @@ fun FolderAppsScreen(
                         nameOverrides[app.key] ?: app.label,
                         style = MaterialTheme.typography.bodyLarge,
                         modifier = Modifier.weight(1f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     Checkbox(checked = false, onCheckedChange = { onSetInFolder(app, true) })
                 }

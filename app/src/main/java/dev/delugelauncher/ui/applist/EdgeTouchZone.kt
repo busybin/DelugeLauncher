@@ -177,6 +177,9 @@ fun EdgeTouchZone(
     } else {
         (state.letter?.let { letters.indexOf(it) } ?: 0).coerceIn(0, letters.lastIndex)
     }
+    val holdScrollingNow = state.holdScrolling
+    val holdLabel = stringResource(R.string.settings_hold_scroll)
+    val lockLabel = stringResource(R.string.settings_double_tap_lock)
     val prevLabel = letters.getOrNull((currentIndex - 1).coerceAtLeast(0)).orEmpty()
     val nextLabel = letters.getOrNull((currentIndex + 1).coerceAtMost(letters.lastIndex)).orEmpty()
     fun step(delta: Int) {
@@ -207,10 +210,16 @@ fun EdgeTouchZone(
             )
             .semantics {
                 contentDescription = stripName
-                stateDescription = state.letter ?: ""
-                customActions = listOf(
+                stateDescription = listOfNotNull(
+                    state.letter,
+                    holdLabel.takeIf { holdScrollingNow },
+                ).joinToString(", ")
+                customActions = listOfNotNull(
                     CustomAccessibilityAction(prevLabel) { step(-1); true },
                     CustomAccessibilityAction(nextLabel) { step(1); true },
+                    currentDoubleTap?.let { lock ->
+                        CustomAccessibilityAction(lockLabel) { lock(); true }
+                    },
                 )
             }
             .pointerInput(letters, band, hapticFeedback, fromLeft, bandOnly, followPastEnds, releaseToLaunch) {
@@ -324,7 +333,7 @@ fun EdgeTouchZone(
                         // is ever picked, and the strip looks dead.
                         val y = localY + zoneTopPx
                         // How far the finger has pulled in toward the middle of the screen.
-                        val inward = if (fromLeft) x - size.width else -x
+                        val inward = if (fromLeft) x else size.width - x
                         if (!enteredBand && ScrubberGeometry.isWithin(y, band.topPx, band.heightPx)) {
                             enteredBand = true
                         }
@@ -405,7 +414,7 @@ fun EdgeTouchZone(
                         }
                         state.update(
                             y,
-                            inward.coerceIn(0f, MAX_PULL_DP * density),
+                            if (releaseToLaunch) inward.coerceIn(0f, MAX_PULL_DP * density) else 0f,
                             // No letter while the list is on its way out: placing it at A as
                             // you leave is work nobody asked for and nobody sees.
                             if (enteredBand && !armedToClose) letters.getOrNull(index) else null,
@@ -438,7 +447,7 @@ fun EdgeTouchZone(
                             delay(HOLD_START_MS)
                             // Read when it fires, not when it was armed: by now the finger may
                             // have left the letters or crossed the line that means leaving.
-                            if (enteredBand && !armedToClose) state.holdScroll(true)
+                            if (enteredBand && !armedToClose && !state.onApps) state.holdScroll(true)
                         }
                     }
                     fun cancelHold() {
