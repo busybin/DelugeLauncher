@@ -45,11 +45,15 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import dev.delugelauncher.R
 import dev.delugelauncher.data.CornerAction
 import dev.delugelauncher.data.HapticFeedback
 import dev.delugelauncher.service.HapticUtil
@@ -91,6 +95,7 @@ internal fun CornerButton(
     onBoundsChanged: (Rect?) -> Unit,
 ) {
     val view = LocalView.current
+    val appListLabel = stringResource(R.string.settings_section_app_list)
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
 
@@ -246,7 +251,10 @@ internal fun CornerButton(
                     indication = null,
                     role = Role.Button,
                     onClick = { onTapState.value() },
-                ),
+                )
+                .semantics {
+                    contentDescription = appListLabel
+                },
         ) {
             // Everything that changes shape lives on this layer, not on the touch target.
             Box(

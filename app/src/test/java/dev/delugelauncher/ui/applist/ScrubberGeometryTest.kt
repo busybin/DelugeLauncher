@@ -65,6 +65,16 @@ class ScrubberGeometryTest {
     }
 
     @Test
+    fun `a window that runs off the screen keeps only what is on it`() {
+        val band = ScrubberGeometry.bandForFavorites(
+            topPx = 0f, bottomPx = 1400f, viewportPx = 1000f, minHeightPx = 400f,
+            ceilingPx = 600f, floorPx = 1400f,
+        )
+        assertEquals(600f, band.topPx, 0.01f)
+        assertEquals(400f, band.heightPx, 0.01f)
+    }
+
+    @Test
     fun `a window too small to read falls back to the whole span`() {
         val band = ScrubberGeometry.bandForFavorites(
             topPx = 300f, bottomPx = 1700f, viewportPx = 2000f, minHeightPx = 400f,

@@ -92,12 +92,12 @@ object ScrubberGeometry {
         if (height >= minHeightPx) {
             val fitted = height.coerceAtMost(viewportPx)
             val top = topPx.coerceIn(0f, (viewportPx - fitted).coerceAtLeast(0f))
-            val window = floorPx - ceilingPx
+            val low = ceilingPx.coerceIn(0f, viewportPx)
+            val high = floorPx.coerceIn(0f, viewportPx)
+            val window = high - low
             if (window >= minHeightPx && window < fitted) {
                 val capped = window.coerceAtMost(viewportPx)
-                val low = ceilingPx.coerceIn(0f, (viewportPx - capped).coerceAtLeast(0f))
-                val high = (floorPx - capped).coerceAtMost(viewportPx - capped)
-                return ScrubBand(if (high >= low) top.coerceIn(low, high) else low, capped)
+                return ScrubBand(top.coerceIn(low, high - capped), capped)
             }
             return ScrubBand(top, fitted)
         }

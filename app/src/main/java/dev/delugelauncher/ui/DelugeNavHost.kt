@@ -717,12 +717,14 @@ fun DelugeNavHost(
                 false
             }
         }
-        val removed = app.prefs.keepWidgetIds { id ->
-            if (runCatching { manager.getAppWidgetInfo(id) }.getOrNull() != null) return@keepWidgetIds true
-            val pkg = widgetProviders[id] ?: return@keepWidgetIds false
-            !packageGone(pkg)
-        }
-        removed.forEach { id -> runCatching { app.widgetHost.deleteAppWidgetId(id) } }
+        app.prefs.keepWidgetIds(
+            keep = { id ->
+                if (runCatching { manager.getAppWidgetInfo(id) }.getOrNull() != null) return@keepWidgetIds true
+                val pkg = widgetProviders[id] ?: return@keepWidgetIds false
+                !packageGone(pkg)
+            },
+            onRemoved = { ids -> ids.forEach { id -> runCatching { app.widgetHost.deleteAppWidgetId(id) } } },
+        )
     }
     /**
      * What the widgets ask for themselves, when nobody has said otherwise by hand.
@@ -3158,7 +3160,11 @@ fun DelugeNavHost(
 
             fun applyIcon(value: String?) {
                 val current = if (folderId != null) foldersById[folderId]?.icon else iconOverrides[key]
-                if (current != null && !current.startsWith(ICON_PACK_OVERRIDE_PREFIX) && current != value) {
+                val stillUsed = current != null && (
+                    iconOverrides.any { (other, icon) -> icon == current && (folderId != null || other != key) } ||
+                        foldersById.any { (other, folder) -> folder.icon == current && other != folderId }
+                    )
+                if (current != null && !stillUsed && !current.startsWith(ICON_PACK_OVERRIDE_PREFIX) && current != value) {
                     runCatching {
                         context.contentResolver.releasePersistableUriPermission(
                             Uri.parse(current),

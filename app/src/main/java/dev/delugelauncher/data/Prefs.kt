@@ -3058,7 +3058,7 @@ class Prefs(private val context: Context) {
      * removed by hand; an id restored from a backup onto a device that never had that widget
      * is the same page on first sight. Both are answered here.
      */
-    suspend fun keepWidgetIds(keep: (Int) -> Boolean): List<Int> {
+    suspend fun keepWidgetIds(keep: (Int) -> Boolean, onRemoved: (List<Int>) -> Unit = {}): List<Int> {
         var removed: List<Int> = emptyList()
         context.dataStore.edit { pref ->
             val current = readWidgetIds(pref)
@@ -3067,6 +3067,7 @@ class Prefs(private val context: Context) {
             removed = current.filterNot { it in keptSet }
             if (kept.size != current.size) {
                 pref.writeWidgetIds(kept)
+                onRemoved(removed)
                 // The provider map would otherwise keep rows for widgets that no longer
                 // exist, like removeWidgetId already avoids doing one at a time.
                 runCatching {

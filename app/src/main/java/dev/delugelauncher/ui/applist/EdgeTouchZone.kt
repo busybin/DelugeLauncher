@@ -3,6 +3,7 @@ package dev.delugelauncher.ui.applist
 
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -167,7 +168,7 @@ fun EdgeTouchZone(
         modifier = modifier
             // Held off the edge rather than made narrower: the point is to leave the outermost
             // pixels to the system, so the strip has to start inside them.
-            .padding(start = if (fromLeft) insetDp else 0.dp, end = if (fromLeft) 0.dp else insetDp)
+            .absolutePadding(left = if (fromLeft) insetDp else 0.dp, right = if (fromLeft) 0.dp else insetDp)
             .width(edgeZoneWidth(widthDp, insetDp))
             // The whole side, or only as much of it as the letters occupy. Full height is the
             // old behaviour and still the default; confined, the edge stops taking touches

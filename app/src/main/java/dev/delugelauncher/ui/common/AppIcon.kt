@@ -622,7 +622,7 @@ internal fun decodeBoundedIcon(bytes: ByteArray): Drawable? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
     var sample = 1
-    while (bounds.outWidth / (sample * 2) >= ICON_DECODE_MAX_PX && bounds.outHeight / (sample * 2) >= ICON_DECODE_MAX_PX) {
+    while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= ICON_DECODE_MAX_PX) {
         sample *= 2
     }
     val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })
