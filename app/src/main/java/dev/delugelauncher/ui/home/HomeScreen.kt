@@ -119,6 +119,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -227,6 +228,20 @@ sealed interface FavoriteEntry {
     data class FolderRef(val folder: Folder) : FavoriteEntry {
         override val token: String get() = folderToken(folder.id)
     }
+}
+
+internal enum class BackgroundTap { Lock, CloseFolder, Nothing }
+
+internal fun backgroundTapDecision(
+    folderOpen: Boolean,
+    doubleTapEnabled: Boolean,
+    nowMs: Long,
+    lastTapMs: Long,
+    timeoutMs: Long,
+): BackgroundTap = when {
+    doubleTapEnabled && lastTapMs > 0L && nowMs - lastTapMs in 0..timeoutMs -> BackgroundTap.Lock
+    folderOpen -> BackgroundTap.CloseFolder
+    else -> BackgroundTap.Nothing
 }
 
 private fun buildHomeItems(
@@ -1096,17 +1111,42 @@ fun HomeScreen(
             .pointerInput(editMode, onDoubleTapBackground) {
                 if (editMode) return@pointerInput
                 val doubleTap = onDoubleTapBackground
-                detectTapGestures(
-                    // Bare wallpaper closes an open folder, the third way out of it beside
-                    // BACK and HOME. Only when one is open, so an ordinary tap on the
-                    // wallpaper keeps doing nothing.
-                    onTap = { if (expandedFolders.isNotEmpty()) expandedFolders = emptySet() },
-                    onLongPress = { offset ->
-                        backgroundMenuOffset = with(density) { DpOffset(offset.x.toDp(), offset.y.toDp()) }
-                        backgroundMenu = true
-                    },
-                    onDoubleTap = doubleTap?.let { lock -> { _: Offset -> lock() } },
-                )
+                var lastTapMs = 0L
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var longPressed = false
+                    var up: PointerInputChange? = null
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            up = change
+                            break
+                        }
+                        if (!longPressed && change.uptimeMillis - down.uptimeMillis >= viewConfiguration.longPressTimeoutMillis) {
+                            longPressed = true
+                            backgroundMenuOffset = with(density) {
+                                DpOffset(change.position.x.toDp(), change.position.y.toDp())
+                            }
+                            backgroundMenu = true
+                        }
+                    }
+                    val released = up ?: return@awaitEachGesture
+                    if (longPressed) return@awaitEachGesture
+                    val decision = backgroundTapDecision(
+                        folderOpen = expandedFolders.isNotEmpty(),
+                        doubleTapEnabled = doubleTap != null,
+                        nowMs = released.uptimeMillis,
+                        lastTapMs = lastTapMs,
+                        timeoutMs = viewConfiguration.doubleTapTimeoutMillis,
+                    )
+                    lastTapMs = if (decision == BackgroundTap.Lock) 0L else released.uptimeMillis
+                    when (decision) {
+                        BackgroundTap.Lock -> doubleTap?.invoke()
+                        BackgroundTap.CloseFolder -> expandedFolders = emptySet()
+                        BackgroundTap.Nothing -> Unit
+                    }
+                }
             },
     ) {
         Column(
