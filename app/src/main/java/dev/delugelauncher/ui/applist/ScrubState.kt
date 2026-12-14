@@ -178,6 +178,8 @@ class ScrubState {
     /** What that tap did, so the next one can undo it instead of locking the phone. */
     internal var lastTapEffect: TapEffect = TapEffect.NONE
 
+    var reduceMotion: Boolean = false
+
     fun currentY(): Float? = if (active) y else null
 
     fun currentPull(): Float = if (releasing) releasePull.value else pull
@@ -270,6 +272,12 @@ class ScrubState {
 
     /** Releases the elastic pull back to the strip. Suspends until the spring settles. */
     suspend fun release() {
+        if (reduceMotion) {
+            val parked = placement
+            cancel()
+            placement = parked
+            return
+        }
         val generation = gestureGeneration
         holdScrolling = false
         active = false

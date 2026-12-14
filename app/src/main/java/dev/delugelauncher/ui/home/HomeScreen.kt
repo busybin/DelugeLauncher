@@ -13,6 +13,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateOffsetAsState
 import androidx.compose.animation.core.calculateTargetValue
 import androidx.compose.animation.core.exponentialDecay
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -457,6 +458,7 @@ fun HomeScreen(
     onUnfreezeAll: () -> Unit = {},
     /** Opens the freeze screen itself from the same menu. */
     onOpenFreezeList: () -> Unit = {},
+    reduceMotion: Boolean = false,
 ) {
     val networkActions = LocalNetworkActions.current
     // Appended at the point of showing rather than stored in the label, so a rename still
@@ -857,10 +859,14 @@ fun HomeScreen(
         if (homeIntentTick > 0 && offsetY.value != 0f) {
             offsetY.animateTo(
                 targetValue = 0f,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioNoBouncy,
-                    stiffness = Spring.StiffnessMedium,
-                ),
+                animationSpec = if (reduceMotion) {
+                    snap()
+                } else {
+                    spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMedium,
+                    )
+                },
             )
         }
     }
@@ -1048,10 +1054,14 @@ fun HomeScreen(
                         offsetY.animateTo(
                             targetValue = target,
                             initialVelocity = velocity,
-                            animationSpec = spring(
-                                dampingRatio = Spring.DampingRatioLowBouncy,
-                                stiffness = Spring.StiffnessMediumLow,
-                            ),
+                            animationSpec = if (reduceMotion) {
+                                snap()
+                            } else {
+                                spring(
+                                    dampingRatio = Spring.DampingRatioLowBouncy,
+                                    stiffness = Spring.StiffnessMediumLow,
+                                )
+                            },
                         )
                     }
                 },

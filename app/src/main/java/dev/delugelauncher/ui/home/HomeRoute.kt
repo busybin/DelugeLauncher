@@ -63,6 +63,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -365,6 +366,7 @@ fun HomeRoute(
 
     var appListVisible by remember { mutableStateOf(false) }
     val scrub = remember { ScrubState() }
+    SideEffect { scrub.reduceMotion = settings.reduceMotion }
     var viewportHeightPx by remember { mutableIntStateOf(0) }
     var viewportWidthPx by remember { mutableIntStateOf(0) }
     var favBounds by remember { mutableStateOf<Pair<Float, Float>?>(null) }
@@ -1734,6 +1736,7 @@ fun HomeRoute(
         ) {
             HomeScreen(
                 homeIntentTick = homeIntentTick,
+                reduceMotion = settings.reduceMotion,
                 closeFolderOnLaunch = settings.closeFolderOnLaunch,
                 showFavoriteIcons = settings.showFavoriteIcons,
                 // Only while it would still be telling someone something they do not know.
@@ -2022,10 +2025,14 @@ fun HomeRoute(
                             var asked = false
                             openAnim.animateTo(
                                 targetValue = openDistancePx,
-                                animationSpec = spring(
-                                    dampingRatio = Spring.DampingRatioNoBouncy,
-                                    stiffness = Spring.StiffnessMediumLow,
-                                ),
+                                animationSpec = if (settings.reduceMotion) {
+                                    snap()
+                                } else {
+                                    spring(
+                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                        stiffness = Spring.StiffnessMediumLow,
+                                    )
+                                },
                             ) {
                                 if (wantsSearch && !asked && value >= openDistancePx * 0.9f) {
                                     asked = true
@@ -2034,7 +2041,14 @@ fun HomeRoute(
                             }
                             if (wantsSearch && !asked) searchFocusTick++
                         } else {
-                            openAnim.animateTo(0f, tween(160, easing = FastOutLinearInEasing))
+                            openAnim.animateTo(
+                                0f,
+                                if (settings.reduceMotion) {
+                                    snap()
+                                } else {
+                                    tween(160, easing = FastOutLinearInEasing)
+                                },
+                            )
                             closeAppList()
                         }
                     }

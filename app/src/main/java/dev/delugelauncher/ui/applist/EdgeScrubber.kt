@@ -156,6 +156,7 @@ fun EdgeScrubber(
     shiftPx: () -> Float = { 0f },
     color: Color = Color.White,
     modifier: Modifier = Modifier,
+    reduceMotion: Boolean = false,
 ) {
     if (letters.isEmpty()) return
     val density = LocalDensity.current.density
@@ -176,8 +177,8 @@ fun EdgeScrubber(
     val shiftState by rememberUpdatedState(shiftPx)
     val rippleState by rememberUpdatedState(ripple)
 
-    LaunchedEffect(style, sim, centerYs, sigmaPx, bellPx) {
-        if (style != ScrubStyle.RIPPLE) {
+    LaunchedEffect(style, sim, centerYs, sigmaPx, bellPx, reduceMotion) {
+        if (style != ScrubStyle.RIPPLE || reduceMotion) {
             sim.reset()
             return@LaunchedEffect
         }
@@ -200,7 +201,7 @@ fun EdgeScrubber(
                 // The bulge is worked out against the column where it has been pushed to,
                 // so it stays on the letter under the finger rather than where it started.
                 val y = scrubYState()?.let { it - shiftState() }
-                val amplitude = bellPx + pullState()
+                val amplitude = if (reduceMotion) 0f else bellPx + pullState()
                 for (i in bell.indices) {
                     bell[i] = if (y == null) 0f else {
                         val d = y - centerYs[i]
@@ -248,7 +249,11 @@ fun EdgeScrubber(
                         if (style == ScrubStyle.RIPPLE) {
                             @Suppress("UNUSED_VARIABLE") val tick = frame // subscribe to sim updates
                             // Ripples overshoot negative; keep letters off the screen edge.
-                            outward = sim.u[index].coerceAtLeast(-EDGE_INSET_DP * density)
+                            outward = if (reduceMotion) {
+                                0f
+                            } else {
+                                sim.u[index].coerceAtLeast(-EDGE_INSET_DP * density)
+                            }
                             gain = (abs(outward) / bellPx).coerceIn(0f, 1f)
                         } else {
                             val y = scrubY()?.let { it - shiftPx() }
@@ -258,7 +263,7 @@ fun EdgeScrubber(
                                 val d = y - centerY
                                 exp(-(d * d) / (2f * sigmaPx * sigmaPx))
                             }
-                            outward = bellPx * gain + pullPx() * gain
+                            outward = if (reduceMotion) 0f else bellPx * gain + pullPx() * gain
                         }
 
                         // Position only for the scrub curve; the spotlight scales

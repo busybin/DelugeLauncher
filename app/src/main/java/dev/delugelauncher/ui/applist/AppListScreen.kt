@@ -16,6 +16,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -1116,7 +1117,7 @@ fun AppListScreen(
 
     val scope = rememberCoroutineScope()
 
-    val listConnection = remember(dismissPullPx, maxPullPx, maxStretchPx, fastDragPx, nearEndPx, viewportHeightPx, listState) {
+    val listConnection = remember(dismissPullPx, maxPullPx, maxStretchPx, fastDragPx, nearEndPx, viewportHeightPx, listState, reduceMotion) {
         object : NestedScrollConnection {
             /** True between the first drag of a gesture and the fling that ends it. */
             private var dragging = false
@@ -1183,10 +1184,14 @@ fun AppListScreen(
                     stretchPx = 0f
                     stretchAnim.animateTo(
                         targetValue = 0f,
-                        animationSpec = spring(
-                            dampingRatio = EDGE_STRETCH_DAMPING,
-                            stiffness = Spring.StiffnessMediumLow,
-                        ),
+                        animationSpec = if (reduceMotion) {
+                            snap()
+                        } else {
+                            spring(
+                                dampingRatio = EDGE_STRETCH_DAMPING,
+                                stiffness = Spring.StiffnessMediumLow,
+                            )
+                        },
                         // Scaled by what headroom is left before the clamp: seeding a full
                         // fling on top of an already-stretched edge drives the spring past
                         // maxStretchPx, and the draw clamps it there for a few frames — a
@@ -1366,10 +1371,14 @@ fun AppListScreen(
                         } else {
                             collapseAnim.animateTo(
                                 targetValue = 0f,
-                                animationSpec = spring(
-                                    dampingRatio = Spring.DampingRatioNoBouncy,
-                                    stiffness = Spring.StiffnessMedium,
-                                ),
+                                animationSpec = if (reduceMotion) {
+                                    snap()
+                                } else {
+                                    spring(
+                                        dampingRatio = Spring.DampingRatioNoBouncy,
+                                        stiffness = Spring.StiffnessMedium,
+                                    )
+                                },
                             )
                         }
                     } finally {
@@ -1930,6 +1939,7 @@ fun AppListScreen(
                     scrubReach = scrubReach,
                     rippleParams = rippleParams,
                     contentColor = contentColor,
+                    reduceMotion = reduceMotion,
                     modifier = Modifier.align(
                         if (stripSide == EdgeSide.LEFT) AbsoluteCenterLeft else AbsoluteCenterRight
                     ),
@@ -2864,6 +2874,7 @@ private fun AlphabetSpyStrip(
     scrubReach: Float,
     rippleParams: RippleParams,
     contentColor: Color,
+    reduceMotion: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val scrubLetter = scrub.letter
@@ -2894,6 +2905,7 @@ private fun AlphabetSpyStrip(
         shiftPx = shiftPx,
         color = contentColor,
         modifier = modifier,
+        reduceMotion = reduceMotion,
     )
 }
 
