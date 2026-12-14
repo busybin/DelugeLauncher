@@ -46,20 +46,38 @@ object ClockWidgetAgenda {
     /** One of the phone's calendars, for choosing which the widget shows. */
     data class Source(val id: Long, val name: String, val account: String, val color: Int)
 
+    private const val VISIBLE_TTL_MS = 30_000L
+
+    private var visibleIds: Set<Long>? = null
+    private var visibleIdsAt = 0L
+
+    internal fun isStale(cached: Set<Long>?, cachedAt: Long, now: Long, ttlMs: Long = VISIBLE_TTL_MS): Boolean =
+        cached == null || now - cachedAt >= ttlMs || now < cachedAt
+
     /** Calendars the system still shows, or null when that cannot be read. */
-    private fun visibleCalendarIds(context: Context): Set<Long>? = runCatching {
-        context.contentResolver.query(
-            CalendarContract.Calendars.CONTENT_URI,
-            arrayOf(CalendarContract.Calendars._ID),
-            "${CalendarContract.Calendars.VISIBLE} = 1",
-            null,
-            null,
-        )?.use { cursor ->
-            buildSet {
-                while (cursor.moveToNext()) add(cursor.getLong(0))
+    @Synchronized
+    private fun visibleCalendarIds(context: Context): Set<Long>? {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (!isStale(visibleIds, visibleIdsAt, now)) return visibleIds
+        val fresh = runCatching {
+            context.contentResolver.query(
+                CalendarContract.Calendars.CONTENT_URI,
+                arrayOf(CalendarContract.Calendars._ID),
+                "${CalendarContract.Calendars.VISIBLE} = 1",
+                null,
+                null,
+            )?.use { cursor ->
+                buildSet {
+                    while (cursor.moveToNext()) add(cursor.getLong(0))
+                }
             }
+        }.getOrNull()
+        if (fresh != null) {
+            visibleIds = fresh
+            visibleIdsAt = now
         }
-    }.getOrNull()
+        return fresh
+    }
 
     /** Every calendar the phone shows, by account and then name. */
     fun calendars(context: Context): List<Source> {
