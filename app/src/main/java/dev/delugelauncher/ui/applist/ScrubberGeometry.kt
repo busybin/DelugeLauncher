@@ -82,6 +82,8 @@ object ScrubberGeometry {
         bottomPx: Float,
         viewportPx: Float,
         minHeightPx: Float,
+        ceilingPx: Float = 0f,
+        floorPx: Float = viewportPx,
     ): ScrubBand {
         val height = (bottomPx - topPx).coerceAtLeast(0f)
         if (viewportPx <= 0f) return ScrubBand(topPx, height)
@@ -93,7 +95,9 @@ object ScrubberGeometry {
         }
         val wanted = minHeightPx.coerceAtMost(viewportPx)
         val center = (topPx + bottomPx) / 2f
-        val top = (center - wanted / 2f).coerceIn(0f, viewportPx - wanted)
+        val low = ceilingPx.coerceIn(0f, viewportPx - wanted)
+        val high = (floorPx - wanted).coerceAtMost(viewportPx - wanted)
+        val top = if (high >= low) (center - wanted / 2f).coerceIn(low, high) else low
         return ScrubBand(top, wanted)
     }
 

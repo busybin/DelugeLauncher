@@ -409,10 +409,14 @@ fun HomeRoute(
     val minBandHeightPx = with(LocalDensity.current) {
         (listModel.letters.size * MIN_LETTER_HEIGHT.toPx())
     }
+    val homeLayoutRaw by app.prefs.homeLayout.collectAsState(initial = null)
+    val loneWidgetHeights by app.prefs.loneWidgetHeights.collectAsState(initial = emptyMap())
+    val azClearOfWidgets by app.prefs.azClearOfWidgets.collectAsState(initial = true)
+    var widgetBlocks by remember { mutableStateOf<List<Pair<Float, Float>>>(emptyList()) }
     // Derived from the bounds rather than stored as a band: on a cold start the favorites are
     // laid out before the app list has loaded, so nothing needed room for letters yet and the
     // strip kept that height until the favorites next moved (upstream #171).
-    val favBand = favBandFor(favBounds, viewportHeightPx, minBandHeightPx)
+    val favBand = favBandFor(favBounds, viewportHeightPx, minBandHeightPx, widgetBlocks, azClearOfWidgets)
     var homeEditMode by remember { mutableStateOf(false) }
     var folderPickerFor by remember { mutableStateOf<AppInfo?>(null) }
 
@@ -1908,7 +1912,7 @@ fun HomeRoute(
                 },
                 appsByKey = appsByKey,
                 onMoveToFolder = { folderPickerFor = it },
-                onReorderHome = { newFavKeys, newWidgetPos ->
+                onReorderHome = { newFavKeys, layout, newWidgetPos ->
                     scope.launch {
                         // The home screen draws only the favorites that resolve to a row, and
                         // this hands back the order of what it drew. Written as it stands, that
@@ -1917,8 +1921,16 @@ fun HomeRoute(
                         // do. Whatever drew no row goes back where it was.
                         val drawn = newFavKeys.toSet()
                         app.prefs.setFavorites(restoreConcealed(favoriteKeys, newFavKeys) { it !in drawn })
-                        app.prefs.setWidgetPosition(newWidgetPos)
+                        app.prefs.setHomeLayout(layout, newWidgetPos)
                     }
+                },
+                homeLayoutRaw = homeLayoutRaw,
+                loneWidgetHeights = loneWidgetHeights,
+                onSetLoneWidgetHeight = { id, h -> scope.launch { app.prefs.setLoneWidgetHeight(id, h) } },
+                onSetWidgetLone = { id, lone -> scope.launch { app.prefs.setWidgetLone(id, lone) } },
+                onBlocksChanged = { blocks ->
+                    if (appListVisible || homeEditMode) return@HomeScreen
+                    widgetBlocks = blocks
                 },
                 onCommitPadding = { slot: PaddingSlot, value: Int ->
                     scope.launch { app.prefs.setHomePadding(slot, value) }
@@ -2846,12 +2858,27 @@ private fun favBandFor(
     bounds: Pair<Float, Float>?,
     viewportPx: Int,
     minHeightPx: Float,
+    widgetBlocks: List<Pair<Float, Float>> = emptyList(),
+    clearOfWidgets: Boolean = false,
 ): ScrubBand? = bounds?.let { (top, bottom) ->
+    val center = (top + bottom) / 2f
+    val ceiling = if (clearOfWidgets) {
+        widgetBlocks.filter { it.second <= center }.maxOfOrNull { it.second } ?: 0f
+    } else {
+        0f
+    }
+    val floor = if (clearOfWidgets) {
+        widgetBlocks.filter { it.first >= center }.minOfOrNull { it.first } ?: viewportPx.toFloat()
+    } else {
+        viewportPx.toFloat()
+    }
     ScrubberGeometry.bandForFavorites(
         topPx = top,
         bottomPx = bottom,
         viewportPx = viewportPx.toFloat(),
         minHeightPx = minHeightPx,
+        ceilingPx = ceiling,
+        floorPx = floor,
     )
 }
 

@@ -225,6 +225,7 @@ class SettingsScreenModel(
     val widgetsStacked: Boolean,
     val azStripVisibility: AzStripVisibility,
     val azStripSide: AzStripSide,
+    val azClearOfWidgets: Boolean,
     val showAlphabet: Boolean,
     val sortByUsage: Boolean,
     val autoFrequentTag: Boolean,
@@ -372,6 +373,7 @@ class SettingsScreenModel(
     val onSetEdgeZoneWidth: (Int) -> Unit,
     val onSetAzStripVisibility: (AzStripVisibility) -> Unit,
     val onSetAzStripSide: (AzStripSide) -> Unit,
+    val onSetAzClearOfWidgets: (Boolean) -> Unit,
     val onSetShowAlphabet: (Boolean) -> Unit,
     val onSetSortByUsage: (Boolean) -> Unit,
     val onSetAppListSearch: (Boolean) -> Unit,
@@ -2075,6 +2077,13 @@ fun SettingsScreen(model: SettingsScreenModel) {
                     )
                     RowDivider()
                     EdgeSideRow(edgeSide) { edgePreviewTick++; onSetEdgeSide(it) }
+                    RowDivider()
+                    SwitchRowWithDetail(
+                        stringResource(R.string.settings_az_clear_widgets),
+                        stringResource(R.string.settings_az_clear_widgets_detail),
+                        azClearOfWidgets,
+                        onSetAzClearOfWidgets,
+                    )
                     RowDivider()
                     SwitchRow(
                         stringResource(R.string.settings_show_alphabet),

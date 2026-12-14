@@ -117,7 +117,7 @@ class HomeScreenReorderTest {
                 onManageFolder = {},
                 onMoveToFolder = {},
                 appsByKey = apps.associateBy { it.key },
-                onReorderHome = { keys, _ -> commits += keys },
+                onReorderHome = { keys, _, _ -> commits += keys },
                 onCommitPadding = { _: PaddingSlot, _: Int -> },
                 onFavoritesBoundsChanged = { _, _ -> },
                 onFavoritesCleared = {},

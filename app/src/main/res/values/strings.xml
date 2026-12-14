@@ -677,6 +677,12 @@
     <string name="widget_remove_this">Remove this widget</string>
     <string name="widget_unavailable">This widget is no longer available</string>
     <string name="widget_change_settings">Change widget settings</string>
+    <string name="widget_place_alone">Give it its own spot</string>
+    <string name="widget_place_with_others">Put back with the other widgets</string>
+    <string name="widget_move_left">Move left</string>
+    <string name="widget_move_right">Move right</string>
+    <string name="widget_move_up">Move up</string>
+    <string name="widget_move_down">Move down</string>
     <string name="widget_reset_height">Reset height to automatic</string>
     <string name="widget_none_found">No widgets found on this device.</string>
 
@@ -879,6 +885,8 @@
     <string name="settings_az_strip_detail">Choose where the letter strip appears.</string>
     <string name="settings_az_strip_when">When to show</string>
     <string name="settings_az_strip_side">Side</string>
+    <string name="settings_az_clear_widgets">Keep the letters clear of widgets</string>
+    <string name="settings_az_clear_widgets_detail">The A-Z strip\'s automatic range stays between the widgets above and below your favorites</string>
     <string name="settings_scrub_style">A-Z strip animation</string>
     <string name="scrub_style_bell">Bell</string>
     <string name="scrub_style_ripple">Ripple</string>

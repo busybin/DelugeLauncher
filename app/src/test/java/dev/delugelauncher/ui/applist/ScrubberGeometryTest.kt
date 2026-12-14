@@ -72,6 +72,24 @@ class ScrubberGeometryTest {
     }
 
     @Test
+    fun `a short band grows below a widget above it, not into it`() {
+        val band = ScrubberGeometry.bandForFavorites(
+            topPx = 900f, bottomPx = 1000f, viewportPx = 2000f, minHeightPx = 500f, ceilingPx = 850f,
+        )
+        assertEquals(850f, band.topPx, 0.01f)
+        assertEquals(500f, band.heightPx, 0.01f)
+    }
+
+    @Test
+    fun `with no room between widgets it starts at the one above`() {
+        val band = ScrubberGeometry.bandForFavorites(
+            topPx = 900f, bottomPx = 1000f, viewportPx = 2000f, minHeightPx = 500f,
+            ceilingPx = 850f, floorPx = 1100f,
+        )
+        assertEquals(850f, band.topPx, 0.01f)
+    }
+
+    @Test
     fun `the letter under a fingertip is the one that lights`() {
         // The invariant the whole strip hangs on: the strip draws letter i at
         // letterCenterY(i), and a finger at that height maps back to i. The touch zone and

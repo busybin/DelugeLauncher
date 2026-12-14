@@ -14,6 +14,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
+import dev.delugelauncher.ui.home.HomeLayout
 import dev.delugelauncher.ui.theme.DEFAULT_SHADOW_STRENGTH
 import dev.delugelauncher.ui.theme.SHADOW_STRENGTH_RANGE
 import kotlinx.coroutines.flow.Flow
@@ -465,6 +466,9 @@ class Prefs(private val context: Context) {
         val NOW_PLAYING_ENABLED = booleanPreferencesKey("now_playing_enabled")
         val WIDGET_ID = intPreferencesKey("widget_id")
         val WIDGET_POSITION = intPreferencesKey("widget_position")
+        val HOME_LAYOUT = stringPreferencesKey("home_layout")
+        val LONE_WIDGET_HEIGHTS = stringPreferencesKey("lone_widget_heights")
+        val AZ_CLEAR_OF_WIDGETS = booleanPreferencesKey("az_clear_of_widgets")
         val WIDGET_HEIGHT_DP = intPreferencesKey("widget_height_dp")
         val DEFAULT_PROMPT_DISMISSED = booleanPreferencesKey("default_prompt_dismissed")
         val WIDGET_IDS = stringPreferencesKey("widget_ids")
@@ -1463,6 +1467,19 @@ class Prefs(private val context: Context) {
     val widgetId: Flow<Int> = data.map { it[Keys.WIDGET_ID] ?: -1 }.distinctUntilChanged()
     /** Index into the merged (favorites + widget) home list where the widget sits. 0 = top. */
     val widgetPosition: Flow<Int> = data.map { it[Keys.WIDGET_POSITION] ?: 0 }.distinctUntilChanged()
+
+    val homeLayout: Flow<String?> = data.map { it[Keys.HOME_LAYOUT] }.distinctUntilChanged()
+
+    val loneWidgetHeights: Flow<Map<Int, Int>> = data.map { pref ->
+        jsonToMap(pref[Keys.LONE_WIDGET_HEIGHTS]).mapNotNull { (k, v) ->
+            val id = k.toIntOrNull() ?: return@mapNotNull null
+            val h = v.toIntOrNull() ?: return@mapNotNull null
+            id to h
+        }.toMap()
+    }.distinctUntilChanged()
+
+    val azClearOfWidgets: Flow<Boolean> = data.map { it[Keys.AZ_CLEAR_OF_WIDGETS] ?: true }.distinctUntilChanged()
+
     val widgetHeightDp: Flow<Int> = data.map { it[Keys.WIDGET_HEIGHT_DP] ?: 180 }.distinctUntilChanged()
 
     /** Home widgets one under another instead of swiped between. */
@@ -2962,6 +2979,46 @@ class Prefs(private val context: Context) {
         }
     }
 
+    suspend fun swapWidgetIds(a: Int, b: Int) {
+        context.dataStore.edit { pref ->
+            val ids = readWidgetIds(pref).toMutableList()
+            val i = ids.indexOf(a)
+            val j = ids.indexOf(b)
+            if (i < 0 || j < 0) return@edit
+            ids[i] = b
+            ids[j] = a
+            pref.writeWidgetIds(ids)
+        }
+    }
+
+    suspend fun setHomeLayout(raw: String, widgetPosition: Int) {
+        context.dataStore.edit {
+            it[Keys.HOME_LAYOUT] = raw
+            it[Keys.WIDGET_POSITION] = widgetPosition
+        }
+    }
+
+    suspend fun setWidgetLone(id: Int, lone: Boolean) {
+        context.dataStore.edit { pref ->
+            val layout = HomeLayout.parse(pref[Keys.HOME_LAYOUT], pref[Keys.WIDGET_POSITION] ?: 0, hasWidget = true)
+            pref[Keys.HOME_LAYOUT] = HomeLayout.encode(
+                if (lone) HomeLayout.detach(layout, id) else HomeLayout.attach(layout, id),
+            )
+        }
+    }
+
+    suspend fun setLoneWidgetHeight(id: Int, heightDp: Int) {
+        context.dataStore.edit { pref ->
+            val map = jsonToMap(pref[Keys.LONE_WIDGET_HEIGHTS]).toMutableMap()
+            map[id.toString()] = heightDp.toString()
+            pref[Keys.LONE_WIDGET_HEIGHTS] = mapToJson(map)
+        }
+    }
+
+    suspend fun setAzClearOfWidgets(v: Boolean) {
+        context.dataStore.edit { it[Keys.AZ_CLEAR_OF_WIDGETS] = v }
+    }
+
     /**
      * Which package provides each widget id, so a dead one can be told apart.
      *
@@ -3022,6 +3079,10 @@ class Prefs(private val context: Context) {
     suspend fun removeWidgetId(id: Int) {
         context.dataStore.edit { pref ->
             pref.writeWidgetIds(readWidgetIds(pref) - id)
+            pref[Keys.HOME_LAYOUT]?.let { raw ->
+                val layout = HomeLayout.parse(raw, pref[Keys.WIDGET_POSITION] ?: 0, hasWidget = true)
+                pref[Keys.HOME_LAYOUT] = HomeLayout.encode(HomeLayout.attach(layout, id))
+            }
             runCatching {
                 val obj = JSONObject(pref[Keys.WIDGET_PROVIDERS] ?: "{}")
                 obj.remove(id.toString())

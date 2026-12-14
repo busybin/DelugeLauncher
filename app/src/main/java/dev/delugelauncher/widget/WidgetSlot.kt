@@ -33,10 +33,14 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.DropdownMenuItem
@@ -101,6 +105,7 @@ data class WidgetSlotActions(
     val onSetAutoHeight: (on: Boolean) -> Unit = {},
     /** Null while the height is automatic, so the menu offers no reset for it. */
     val onResetHeight: (() -> Unit)? = null,
+    val onSwapWidgets: (a: Int, b: Int) -> Unit = { _, _ -> },
 )
 
 /** Whether [widgetId] is our own clock, the one widget that can size itself to fit. */
@@ -137,6 +142,9 @@ fun WidgetSlot(
     /** Bumped when HOME is pressed on a home screen already showing, so the stack goes back. */
     homeIntentTick: Int,
     modifier: Modifier = Modifier,
+    onPlaceAlone: ((Int) -> Unit)? = null,
+    onPlaceWithOthers: ((Int) -> Unit)? = null,
+    reorderable: Boolean = false,
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
     var menuOffset by remember { mutableStateOf(DpOffset.Zero) }
@@ -282,6 +290,43 @@ fun WidgetSlot(
                     leadingIcon = { Icon(DelugeIcons.Tune, contentDescription = null) },
                     onClick = { menuExpanded = false; actions.onWidgetSettings(id) },
                 )
+                onPlaceAlone?.let { place ->
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.widget_place_alone)) },
+                        onClick = { menuExpanded = false; place(id) },
+                    )
+                }
+                onPlaceWithOthers?.let { place ->
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.widget_place_with_others)) },
+                        onClick = { menuExpanded = false; place(id) },
+                    )
+                }
+                val index = widgetIds.indexOf(id)
+                if (reorderable && index > 0) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(if (stacked) R.string.widget_move_up else R.string.widget_move_left)) },
+                        leadingIcon = {
+                            Icon(
+                                if (stacked) Icons.Filled.KeyboardArrowUp else Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = null,
+                            )
+                        },
+                        onClick = { menuExpanded = false; actions.onSwapWidgets(id, widgetIds[index - 1]) },
+                    )
+                }
+                if (reorderable && index >= 0 && index < widgetIds.lastIndex) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(if (stacked) R.string.widget_move_down else R.string.widget_move_right)) },
+                        leadingIcon = {
+                            Icon(
+                                if (stacked) Icons.Filled.KeyboardArrowDown else Icons.AutoMirrored.Filled.ArrowForward,
+                                contentDescription = null,
+                            )
+                        },
+                        onClick = { menuExpanded = false; actions.onSwapWidgets(id, widgetIds[index + 1]) },
+                    )
+                }
                 actions.onResetHeight?.let { reset ->
                     DropdownMenuItem(
                         text = { Text(stringResource(R.string.widget_reset_height)) },

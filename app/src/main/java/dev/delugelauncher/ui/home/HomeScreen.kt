@@ -204,7 +204,17 @@ private sealed interface HomeItem {
     data object Widget : HomeItem
     data class Favorite(val app: AppInfo) : HomeItem
     data class FolderItem(val folder: Folder) : HomeItem
+    data object NowPlaying : HomeItem
+    data class LoneWidget(val id: Int) : HomeItem
 }
+
+private val HomeItem.layoutToken: String?
+    get() = when (this) {
+        HomeItem.Widget -> HomeLayout.WIDGETS
+        HomeItem.NowPlaying -> HomeLayout.NOW_PLAYING
+        is HomeItem.LoneWidget -> HomeLayout.lone(id)
+        is HomeItem.Favorite, is HomeItem.FolderItem -> null
+    }
 
 /** A favorites row is either an app or a folder; both reorder through the same list. */
 sealed interface FavoriteEntry {
@@ -221,20 +231,24 @@ sealed interface FavoriteEntry {
 
 private fun buildHomeItems(
     favorites: List<FavoriteEntry>,
-    widgetPosition: Int,
-    hasWidget: Boolean,
-): List<HomeItem> {
-    val pos = widgetPosition.coerceIn(0, favorites.size)
-    val list = mutableListOf<HomeItem>()
-    favorites.forEachIndexed { i, entry ->
-        if (hasWidget && i == pos) list += HomeItem.Widget
-        list += when (entry) {
+    layout: List<Pair<String, Int>>,
+    showWidgetSlot: Boolean,
+    showNowPlaying: Boolean,
+    loneIds: Set<Int>,
+): List<HomeItem> = HomeLayout.interleave(
+    favorites.map { entry ->
+        when (entry) {
             is FavoriteEntry.App -> HomeItem.Favorite(entry.app)
             is FavoriteEntry.FolderRef -> HomeItem.FolderItem(entry.folder)
         }
+    },
+    layout,
+) { token ->
+    when (token) {
+        HomeLayout.WIDGETS -> HomeItem.Widget.takeIf { showWidgetSlot }
+        HomeLayout.NOW_PLAYING -> HomeItem.NowPlaying.takeIf { showNowPlaying }
+        else -> HomeLayout.loneId(token)?.takeIf { it in loneIds }?.let { HomeItem.LoneWidget(it) }
     }
-    if (hasWidget && pos >= favorites.size) list += HomeItem.Widget
-    return list
 }
 
 @Composable
@@ -331,7 +345,12 @@ fun HomeScreen(
     onUnfreezeFolder: ((List<AppInfo>) -> Unit)? = null,
     onMoveToFolder: (AppInfo) -> Unit,
     appsByKey: Map<String, AppInfo>,
-    onReorderHome: (newFavoriteKeys: List<String>, newWidgetPosition: Int) -> Unit,
+    onReorderHome: (newFavoriteKeys: List<String>, layout: String, newWidgetPosition: Int) -> Unit,
+    homeLayoutRaw: String? = null,
+    loneWidgetHeights: Map<Int, Int> = emptyMap(),
+    onSetLoneWidgetHeight: (Int, Int) -> Unit = { _, _ -> },
+    onSetWidgetLone: (Int, Boolean) -> Unit = { _, _ -> },
+    onBlocksChanged: (List<Pair<Float, Float>>) -> Unit = {},
     onCommitPadding: (PaddingSlot, Int) -> Unit,
     onFavoritesBoundsChanged: (topPx: Float, bottomPx: Float) -> Unit,
     /** The favorites emptied out, so the strip has nothing to point at any more. */
@@ -506,8 +525,14 @@ fun HomeScreen(
 
     // Show the widget slot when a widget exists, and also in edit mode when there isn't one —
     // that placeholder is the only way back to the picker once a widget has been removed.
-    val hasWidget = widgetIds.isNotEmpty()
+    val layout = remember(homeLayoutRaw, widgetPosition, widgetIds.isNotEmpty()) {
+        HomeLayout.parse(homeLayoutRaw, widgetPosition, widgetIds.isNotEmpty())
+    }
+    val loneIds = remember(layout, widgetIds) { HomeLayout.loneIds(layout).filter { it in widgetIds }.toSet() }
+    val slotIds = remember(widgetIds, loneIds) { widgetIds.filterNot { it in loneIds } }
+    val hasWidget = slotIds.isNotEmpty()
     val showWidgetSlot = hasWidget || editMode
+    val showNowPlaying = nowPlayingHasContent || (editMode && nowPlayingEnabled)
 
     // Reordering runs against a local copy and is committed once on release; going through
     // storage on every swap would lag behind the finger.
@@ -544,18 +569,20 @@ fun HomeScreen(
         is HomeItem.Favorite -> item.app.key
         is HomeItem.FolderItem -> folderToken(item.folder.id)
         HomeItem.Widget -> "widget"
+        HomeItem.NowPlaying -> HomeLayout.NOW_PLAYING
+        is HomeItem.LoneWidget -> HomeLayout.lone(item.id)
     }
 
     fun tokensOf(items: List<HomeItem>) = items.mapNotNull {
         when (it) {
             is HomeItem.Favorite -> it.app.key
             is HomeItem.FolderItem -> folderToken(it.folder.id)
-            HomeItem.Widget -> null
+            else -> null
         }
     }
 
-    val homeItems = remember(favorites, widgetPosition, showWidgetSlot) {
-        buildHomeItems(favorites, widgetPosition, showWidgetSlot)
+    val homeItems = remember(favorites, layout, showWidgetSlot, showNowPlaying, loneIds) {
+        buildHomeItems(favorites, layout, showWidgetSlot, showNowPlaying, loneIds)
     }
     // A dirty stored list can name the same row twice; two nodes under one key crash the
     // list, so the second naming is dropped. Committing the drag writes back what is drawn,
@@ -573,15 +600,15 @@ fun HomeScreen(
     val currentItems = rememberUpdatedState(displayItems)
 
     // Folders sit alongside apps in the favorites block, so both bound its padding.
-    val firstRowIndex = displayItems.indexOfFirst { it !is HomeItem.Widget }
-    val lastRowIndex = displayItems.indexOfLast { it !is HomeItem.Widget }
+    val firstRowIndex = displayItems.indexOfFirst { it.layoutToken == null }
+    val lastRowIndex = displayItems.indexOfLast { it.layoutToken == null }
 
     fun commitDragOrder() {
         val order = dragOrder
         if (order != null) {
-            val widgetPos = order.indexOfFirst { it is HomeItem.Widget }
-                .let { if (it < 0) widgetPosition else it }
-            onReorderHome(tokensOf(order), widgetPos)
+            val newLayout = HomeLayout.fromOrder(order, { it.layoutToken }, layout)
+            val widgetPos = newLayout.firstOrNull { it.first == HomeLayout.WIDGETS }?.second ?: widgetPosition
+            onReorderHome(tokensOf(order), HomeLayout.encode(newLayout), widgetPos)
         }
         dragOrder = null
         draggingIndex = null
@@ -631,10 +658,18 @@ fun HomeScreen(
     // of asking for another one.
     var favBounds by remember { mutableStateOf<Pair<Float, Float>?>(null) }
 
+    var widgetBlocks by remember { mutableStateOf<List<Pair<Float, Float>>>(emptyList()) }
+
     /** Recomputed after each row reports, against the list as it is now rather than as it was. */
     fun refreshFavBounds() {
-        val first = displayItems.firstOrNull { it !is HomeItem.Widget } ?: return
-        val last = displayItems.lastOrNull { it !is HomeItem.Widget } ?: return
+        val blocks = displayItems.filter { it.layoutToken != null }.mapNotNull { item ->
+            val top = itemTops[measureKey(item)] ?: return@mapNotNull null
+            val height = itemHeights[measureKey(item)] ?: return@mapNotNull null
+            top to top + height
+        }
+        if (blocks != widgetBlocks) widgetBlocks = blocks
+        val first = displayItems.firstOrNull { it.layoutToken == null } ?: return
+        val last = displayItems.lastOrNull { it.layoutToken == null } ?: return
         val top = itemTops[measureKey(first)] ?: return
         val bottom = (itemTops[measureKey(last)] ?: return) +
             (itemHeights[measureKey(last)] ?: return)
@@ -649,11 +684,12 @@ fun HomeScreen(
         val (top, bottom) = favBounds ?: return@LaunchedEffect
         onFavoritesBoundsChanged(top, bottom)
     }
+    LaunchedEffect(widgetBlocks) { onBlocksChanged(widgetBlocks) }
 
     // An emptied list reports no rows, so the refresh above never runs for it: clear the
     // bounds here or the strip keeps pointing at favorites that are gone.
     LaunchedEffect(displayItems) {
-        if (displayItems.none { it !is HomeItem.Widget }) {
+        if (displayItems.none { it.layoutToken == null }) {
             favBounds = null
             onFavoritesCleared()
         }
@@ -1186,7 +1222,7 @@ fun HomeScreen(
                         contentColor = contentColor,
                     )
                 }
-                if (showWidgetSlot) {
+                if (widgetIds.isNotEmpty()) {
                     if (firstRowIndex < 0) Spacer(Modifier.height(6.dp))
                     StepperRow(
                         label = stringResource(R.string.handle_widget_side_padding),
@@ -1213,30 +1249,6 @@ fun HomeScreen(
             // takes that slot instead. Outside edit mode only: while editing, the widget
             // placeholder below draws this same block with its own handles, and drawing it
             // here too would show it twice sharing one menu.
-            if (!hasWidget && !editMode && nowPlayingHasContent) {
-                NowPlayingBlock(
-                    editMode = editMode,
-                    showPlaceholder = editMode,
-                    heightDp = nowPlayingHeightDp,
-                    contentColor = contentColor,
-                    alignment = alignment,
-                    iconSide = iconSide,
-                    sidePaddingDp = sidePaddingDp,
-                    padTop = padOf(PaddingSlot.NOW_PLAYING_TOP),
-                    padBottom = padOf(PaddingSlot.NOW_PLAYING_BOTTOM),
-                    touchPosition = touchPosition,
-                    menuExpanded = nowPlayingMenu,
-                    menuOffset = nowPlayingMenuOffset,
-                    onOpenNowPlaying = onOpenNowPlaying,
-                    onOpenMenu = { offset -> nowPlayingMenuOffset = offset; nowPlayingMenu = true },
-                    onDismissMenu = { nowPlayingMenu = false },
-                    onEditLayout = { nowPlayingMenu = false; onEditModeChange(true) },
-                    onOpenSettings = { nowPlayingMenu = false; onOpenSettings() },
-                    onResize = onResizeNowPlaying,
-                    onSetPadding = { slot, v -> setPadding(slot, v) },
-                )
-            }
-
             if (displayItems.isEmpty() && showEmptyHint) {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(32.dp),
@@ -1290,6 +1302,8 @@ fun HomeScreen(
                             // like an app — the two-column switch has to mean two columns.
                             fun spansRow(item: HomeItem): Boolean = when (item) {
                                 is HomeItem.Widget -> true
+                                HomeItem.NowPlaying -> true
+                                is HomeItem.LoneWidget -> true
                                 is HomeItem.FolderItem ->
                                     item.folder.widgets.isNotEmpty() || item.folder.nowPlaying
                                 else -> false
@@ -1316,13 +1330,15 @@ fun HomeScreen(
                 // Spacing handles live outside the draggable wrapper: inside it they would
                 // travel with a dragged row and skew the height the swap threshold uses.
                 if (item is HomeItem.Widget) {
-                    PaddingHandle(
-                        editMode = editMode,
-                        label = R.string.handle_widget_top,
-                        value = padOf(PaddingSlot.WIDGET_TOP),
-                        onChange = { setPadding(PaddingSlot.WIDGET_TOP, it) },
-                        contentColor = contentColor,
-                    )
+                    if (hasWidget) {
+                        PaddingHandle(
+                            editMode = editMode,
+                            label = R.string.handle_widget_top,
+                            value = padOf(PaddingSlot.WIDGET_TOP),
+                            onChange = { setPadding(PaddingSlot.WIDGET_TOP, it) },
+                            contentColor = contentColor,
+                        )
+                    }
                 } else if (index == firstRowIndex) {
                     PaddingHandle(
                         editMode = editMode,
@@ -1345,7 +1361,9 @@ fun HomeScreen(
                 }
             }
             val afterRow: @Composable (Int, HomeItem) -> Unit = { index, item ->
-                if (item is HomeItem.Widget) {
+                if (item is HomeItem.Widget && !hasWidget) {
+                    Spacer(Modifier.height(6.dp))
+                } else if (item is HomeItem.Widget) {
                     if (editMode) {
                         Spacer(Modifier.height(6.dp))
                         StepperRow(
@@ -1374,31 +1392,20 @@ fun HomeScreen(
                         onChange = { setPadding(PaddingSlot.WIDGET_BOTTOM, it) },
                         contentColor = contentColor,
                     )
-                    // Now Playing sits between the widget and the favorites, and stays there
-                    // while editing whether or not anything is playing — see the other branch.
-                    if (nowPlayingHasContent || (editMode && nowPlayingEnabled)) {
-                        NowPlayingBlock(
-                            editMode = editMode,
-                            showPlaceholder = editMode,
-                            heightDp = nowPlayingHeightDp,
+                } else if (item is HomeItem.NowPlaying) {
+                } else if (item is HomeItem.LoneWidget) {
+                    if (editMode) {
+                        Spacer(Modifier.height(6.dp))
+                        StepperRow(
+                            label = stringResource(R.string.handle_widget_height),
+                            value = loneWidgetHeights[item.id] ?: widgetHeightDp,
+                            range = 80..900,
+                            step = HEIGHT_STEP_DP,
+                            onChange = { onSetLoneWidgetHeight(item.id, it) },
                             contentColor = contentColor,
-                            alignment = alignment,
-                            iconSide = iconSide,
-                            sidePaddingDp = sidePaddingDp,
-                            padTop = padOf(PaddingSlot.NOW_PLAYING_TOP),
-                            padBottom = padOf(PaddingSlot.NOW_PLAYING_BOTTOM),
-                            touchPosition = touchPosition,
-                            menuExpanded = nowPlayingMenu,
-                            menuOffset = nowPlayingMenuOffset,
-                            onOpenNowPlaying = onOpenNowPlaying,
-                            onOpenMenu = { offset -> nowPlayingMenuOffset = offset; nowPlayingMenu = true },
-                            onDismissMenu = { nowPlayingMenu = false },
-                            onEditLayout = { nowPlayingMenu = false; onEditModeChange(true) },
-                            onOpenSettings = { nowPlayingMenu = false; onOpenSettings() },
-                            onResize = onResizeNowPlaying,
-                            onSetPadding = { slot, v -> setPadding(slot, v) },
                         )
                     }
+                    Spacer(Modifier.height(itemSpacingDp.dp))
                 } else if (index == lastRowIndex) {
                     PaddingHandle(
                         editMode = editMode,
@@ -1497,8 +1504,8 @@ fun HomeScreen(
                             // theirs, which nothing out here can reach inside. Narrowing the
                             // slot and putting it against a side moves what it draws with it.
                             WidgetSlot(
-                                widgetIds = widgetIds,
-                                heightDp = widgetHeightDp,
+                                widgetIds = slotIds,
+                                heightDp = if (hasWidget) widgetHeightDp else EMPTY_SLOT_HEIGHT_DP,
                                 stacked = widgetsStacked,
                                 autoHeight = widgetHeightAuto,
                                 refreshTick = widgetTick,
@@ -1509,9 +1516,63 @@ fun HomeScreen(
                                     .offset(x = widgetOffsetXDp.dp)
                                     .fillMaxWidth()
                                     .padding(horizontal = widgetSidePaddingDp.dp),
+                                onPlaceAlone = if (slotIds.size > 1) ({ id -> onSetWidgetLone(id, true) }) else null,
+                                reorderable = true,
                             )
                             // The widget is a row in the order like any other, so it needs a
                             // handle of its own to be moved among them.
+                            if (dragHandle != null) {
+                                DragHandle(
+                                    contentColor = contentColor,
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(end = dragHandleInsetDp)
+                                        .then(dragHandle),
+                                )
+                            }
+                        }
+
+                        HomeItem.NowPlaying -> Column {
+                            NowPlayingBlock(
+                                editMode = editMode,
+                                showPlaceholder = editMode,
+                                heightDp = nowPlayingHeightDp,
+                                contentColor = contentColor,
+                                alignment = alignment,
+                                iconSide = iconSide,
+                                sidePaddingDp = sidePaddingDp,
+                                padTop = padOf(PaddingSlot.NOW_PLAYING_TOP),
+                                padBottom = padOf(PaddingSlot.NOW_PLAYING_BOTTOM),
+                                touchPosition = touchPosition,
+                                menuExpanded = nowPlayingMenu,
+                                menuOffset = nowPlayingMenuOffset,
+                                onOpenNowPlaying = onOpenNowPlaying,
+                                onOpenMenu = { offset -> nowPlayingMenuOffset = offset; nowPlayingMenu = true },
+                                onDismissMenu = { nowPlayingMenu = false },
+                                onEditLayout = { nowPlayingMenu = false; onEditModeChange(true) },
+                                onOpenSettings = { nowPlayingMenu = false; onOpenSettings() },
+                                onResize = onResizeNowPlaying,
+                                onSetPadding = { slot, v -> setPadding(slot, v) },
+                                dragHandle = dragHandle,
+                            )
+                        }
+
+                        is HomeItem.LoneWidget -> Box {
+                            WidgetSlot(
+                                widgetIds = listOf(item.id),
+                                heightDp = loneWidgetHeights[item.id] ?: widgetHeightDp,
+                                stacked = false,
+                                autoHeight = widgetHeightAuto,
+                                refreshTick = widgetTick,
+                                onEditLayout = { onEditModeChange(true) },
+                                actions = widgetActions,
+                                homeIntentTick = homeIntentTick,
+                                modifier = Modifier
+                                    .offset(x = widgetOffsetXDp.dp)
+                                    .fillMaxWidth()
+                                    .padding(horizontal = widgetSidePaddingDp.dp),
+                                onPlaceWithOthers = { id -> onSetWidgetLone(id, false) },
+                            )
                             if (dragHandle != null) {
                                 DragHandle(
                                     contentColor = contentColor,
@@ -2852,6 +2913,7 @@ private fun NowPlayingBlock(
     onOpenSettings: () -> Unit,
     onResize: (Int) -> Unit,
     onSetPadding: (PaddingSlot, Int) -> Unit,
+    dragHandle: Modifier? = null,
 ) {
     val density = LocalDensity.current
     val context = LocalContext.current
@@ -2896,6 +2958,15 @@ private fun NowPlayingBlock(
                     },
                 ),
         )
+        if (dragHandle != null) {
+            DragHandle(
+                contentColor = contentColor,
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = EDIT_CONTROL_END_INSET)
+                    .then(dragHandle),
+            )
+        }
         TouchAnchoredMenu(expanded = menuExpanded, offset = menuOffset, onDismissRequest = onDismissMenu) {
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.action_edit_layout)) },
@@ -3100,6 +3171,7 @@ private const val QUICK_LAUNCH_DOMINANCE = 2f
 /** The same span the icon-size slider offers, so a pinch cannot go where a drag cannot. */
 private const val MIN_ICON_DP = 12
 private const val MAX_ICON_DP = 96
+private const val EMPTY_SLOT_HEIGHT_DP = 72
 
 /** Which side a capped stack sits against, so it stays where the rows are aligned. */
 private fun HomeAlignment.wideScreenAlignment(): Alignment = when (this) {

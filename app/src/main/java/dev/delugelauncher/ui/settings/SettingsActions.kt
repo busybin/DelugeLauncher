@@ -227,6 +227,7 @@ class SettingsActionsB(
     val onSetEdgeSide: (EdgeSide) -> Unit,
     val onSetEdgeZoneWidth: (Int) -> Unit,
     val onSetAzStripSide: (AzStripSide) -> Unit,
+    val onSetAzClearOfWidgets: (Boolean) -> Unit,
     val onSetAzStripVisibility: (AzStripVisibility) -> Unit,
     val onSetShowAlphabet: (Boolean) -> Unit,
     val onSetSortByUsage: (Boolean) -> Unit,

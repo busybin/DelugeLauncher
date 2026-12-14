@@ -669,6 +669,7 @@ fun DelugeNavHost(
     val rippleParams by app.prefs.rippleParams.collectAsState(initial = RippleParams())
     val azStripVisibility by app.prefs.azStripVisibility.collectAsState(initial = AzStripVisibility.NEVER)
     val azStripSide by app.prefs.azStripSide.collectAsState(initial = AzStripSide.RIGHT)
+    val azClearOfWidgets by app.prefs.azClearOfWidgets.collectAsState(initial = true)
     val showAlphabet by app.prefs.showAlphabet.collectAsState(initial = true)
     val alignRight by app.prefs.alignRight.collectAsState(initial = false)
     val dimWallpaperAlpha by app.prefs.dimWallpaperAlpha.collectAsState(initial = 0.35f)
@@ -1425,6 +1426,7 @@ fun DelugeNavHost(
             onSetFolderNowPlaying = { folderId, on ->
                 scope.launch { app.prefs.setFolderNowPlaying(folderId, on) }
             },
+            onSwapWidgets = { a, b -> scope.launch { app.prefs.swapWidgetIds(a, b) } },
         )
     }
 
@@ -1864,6 +1866,7 @@ fun DelugeNavHost(
                     onSetEdgeSide = { scope.launch { app.prefs.setEdgeSide(it) } },
                     onSetEdgeZoneWidth = { scope.launch { app.prefs.setEdgeZoneWidthDp(it) } },
                     onSetAzStripSide = { scope.launch { app.prefs.setAzStripSide(it) } },
+                    onSetAzClearOfWidgets = { scope.launch { app.prefs.setAzClearOfWidgets(it) } },
                     onSetAzStripVisibility = { scope.launch { app.prefs.setAzStripVisibility(it) } },
                     onSetShowAlphabet = { scope.launch { app.prefs.setShowAlphabet(it) } },
                     onSetSortByUsage = { scope.launch { app.prefs.setSortByUsage(it) } },
@@ -2107,6 +2110,7 @@ fun DelugeNavHost(
                 edgeZoneWidthDp = edgeZoneWidthDp,
                 azStripVisibility = azStripVisibility,
                 azStripSide = azStripSide,
+                azClearOfWidgets = azClearOfWidgets,
                 showAlphabet = showAlphabet,
                 sortByUsage = sortByUsage,
                 appListSearch = appListSearchEnabled,
@@ -2159,6 +2163,7 @@ fun DelugeNavHost(
                 onSetEdgeZoneWidth = actionsB.onSetEdgeZoneWidth,
                 onSetAzStripVisibility = actionsB.onSetAzStripVisibility,
                 onSetAzStripSide = actionsB.onSetAzStripSide,
+                onSetAzClearOfWidgets = actionsB.onSetAzClearOfWidgets,
                 onSetShowAlphabet = actionsB.onSetShowAlphabet,
                 onSetSortByUsage = actionsB.onSetSortByUsage,
                 autoFrequentTag = autoFrequentTag,

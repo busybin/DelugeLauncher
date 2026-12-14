@@ -136,7 +136,7 @@ class HomeFolderExpandScrollTest {
                 onManageFolder = {},
                 onMoveToFolder = {},
                 appsByKey = apps.associateBy { it.key },
-                onReorderHome = { _, _ -> },
+                onReorderHome = { _, _, _ -> },
                 onCommitPadding = { _: PaddingSlot, _: Int -> },
                 onFavoritesBoundsChanged = { _, _ -> },
                 onFavoritesCleared = {},
