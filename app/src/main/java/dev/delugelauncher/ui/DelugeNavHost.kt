@@ -1353,7 +1353,11 @@ fun DelugeNavHost(
             } else {
                 iconOverrides[target]
             }
-            if (previous != null && !previous.startsWith(ICON_PACK_OVERRIDE_PREFIX) && previous != uri.toString()) {
+            val stillUsed = previous != null && (
+                iconOverrides.any { (other, icon) -> icon == previous && (folderId != null || other != target) } ||
+                    folders.any { other -> other.icon == previous && other.id != folderId }
+                )
+            if (previous != null && !stillUsed && !previous.startsWith(ICON_PACK_OVERRIDE_PREFIX) && previous != uri.toString()) {
                 runCatching {
                     context.contentResolver.releasePersistableUriPermission(
                         Uri.parse(previous),
