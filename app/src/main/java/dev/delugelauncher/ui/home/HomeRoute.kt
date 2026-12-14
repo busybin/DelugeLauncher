@@ -2,6 +2,10 @@
 package dev.delugelauncher.ui.home
 
 import androidx.compose.ui.platform.LocalResources
+import dev.delugelauncher.ui.common.AbsoluteCenterLeft
+import dev.delugelauncher.ui.common.AbsoluteCenterRight
+import dev.delugelauncher.ui.common.AbsoluteTopLeft
+import dev.delugelauncher.ui.common.AbsoluteTopRight
 import dev.delugelauncher.ui.common.topBarInsets
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.only
@@ -128,6 +132,7 @@ import dev.delugelauncher.ui.applist.AppListScreen
 import dev.delugelauncher.ui.applist.BandEditOverlay
 import dev.delugelauncher.ui.applist.EdgeScrubber
 import dev.delugelauncher.ui.applist.EdgeTouchZone
+import dev.delugelauncher.ui.applist.STRIP_LETTER_REACH_DP
 import dev.delugelauncher.ui.applist.ScrubBand
 import dev.delugelauncher.ui.applist.ScrubberGeometry
 import dev.delugelauncher.ui.applist.ScrubState
@@ -1581,14 +1586,18 @@ fun HomeRoute(
     // Written as an exhaustive when rather than "anything but RIGHT": with an Off side there
     // is now a third state that takes nothing on either side, and a negated comparison would
     // have handed it a full-width zone to keep clear of.
+    val zoneReachDp = maxOf(
+        settings.edgeZoneWidthDp.toFloat(),
+        if (settings.showAlphabet) STRIP_LETTER_REACH_DP else 0f,
+    )
     val (zoneWidthStartDp, zoneWidthEndDp) = edgeZoneWidths(
         settings.edgeSide,
-        settings.edgeZoneWidthDp,
+        zoneReachDp.roundToInt(),
         insetLeftDp,
         insetRightDp,
     )
 
-    LaunchedEffect(settings.edgeSide, settings.edgeZoneWidthDp, insetLeftDp, insetRightDp, view, band) {
+    LaunchedEffect(settings.edgeSide, zoneReachDp, insetLeftDp, insetRightDp, view, band) {
         view.post {
             val density = view.resources.displayMetrics.density
             val insetLeftPx = (insetLeftDp * density).toInt()
@@ -1596,9 +1605,9 @@ fun HomeRoute(
             // The same width the zone itself takes: the setting is the whole reach, so the
             // exclusion covers only what is left of it past the system's own edge.
             val leftWidthPx =
-                (edgeZoneWidth(settings.edgeZoneWidthDp.dp, insetLeftDp.dp).value * density).toInt()
+                (edgeZoneWidth(zoneReachDp.dp, insetLeftDp.dp).value * density).toInt()
             val rightWidthPx =
-                (edgeZoneWidth(settings.edgeZoneWidthDp.dp, insetRightDp.dp).value * density).toInt()
+                (edgeZoneWidth(zoneReachDp.dp, insetRightDp.dp).value * density).toInt()
             val h = view.height
             val w = view.width
             if (h > 0 && w > 0) {
@@ -2349,10 +2358,14 @@ private fun BoxScope.HomeEdgeZones(
     val bottomKeepOutDp = with(LocalDensity.current) {
         if (quickLaunchEnabled) (LocalView.current.height * QUICK_LAUNCH_BOTTOM_FRACTION).toDp() else 0.dp
     }
+    val zoneReachDp = maxOf(
+        settings.edgeZoneWidthDp.toFloat(),
+        if (settings.showAlphabet) STRIP_LETTER_REACH_DP else 0f,
+    )
     sides.forEach { side ->
         EdgeTouchZone(
             side = side,
-            widthDp = settings.edgeZoneWidthDp.dp,
+            widthDp = zoneReachDp.dp,
             insetDp = (if (side == EdgeSide.LEFT) insetLeftDp else insetRightDp).dp,
             letters = letters,
             // The true band, never the idle strip's shortened one: the app list's
@@ -2639,7 +2652,7 @@ private fun BoxScope.IdleStrips(
             ripple = ripple,
             color = contentColor,
             modifier = Modifier.align(
-                if (side == EdgeSide.LEFT) Alignment.CenterStart else Alignment.CenterEnd
+                if (side == EdgeSide.LEFT) AbsoluteCenterLeft else AbsoluteCenterRight
             ),
         )
     }
@@ -2855,13 +2868,9 @@ private fun freezeFolderNow(
     }
 }
 
-private val AbsoluteTopLeft = Alignment { size, _, _ -> IntOffset(0, 0) }
 
-private val AbsoluteTopRight = Alignment { size, space, _ -> IntOffset(space.width - size.width, 0) }
 
-private val AbsoluteCenterLeft = Alignment { size, space, _ -> IntOffset(0, (space.height - size.height) / 2) }
 
-private val AbsoluteCenterRight = Alignment { size, space, _ -> IntOffset(space.width - size.width, (space.height - size.height) / 2) }
 
 /** The favorites' band, worked out each time the inputs change rather than stored. */
 private fun favBandFor(

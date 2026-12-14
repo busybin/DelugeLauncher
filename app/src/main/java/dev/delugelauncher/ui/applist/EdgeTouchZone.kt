@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.delugelauncher.ui.applist
 
+import dev.delugelauncher.R
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.absolutePadding
@@ -164,6 +171,22 @@ fun EdgeTouchZone(
     // Touches arrive in the zone's own coordinates while widgets are placed in the window's.
     val zoneCoordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
 
+    val stripName = stringResource(R.string.settings_az_strip)
+    val currentIndex = if (letters.isEmpty()) {
+        0
+    } else {
+        (state.letter?.let { letters.indexOf(it) } ?: 0).coerceIn(0, letters.lastIndex)
+    }
+    val prevLabel = letters.getOrNull((currentIndex - 1).coerceAtLeast(0)).orEmpty()
+    val nextLabel = letters.getOrNull((currentIndex + 1).coerceAtMost(letters.lastIndex)).orEmpty()
+    fun step(delta: Int) {
+        if (letters.isEmpty()) return
+        val current = letters.indexOf(state.letter ?: letters.first())
+        val next = (current + delta).coerceIn(0, letters.lastIndex)
+        val y = band.topPx + band.heightPx * (next + 0.5f) / letters.size
+        state.update(y, 0f, letters[next], letterPos = next)
+    }
+
     Box(
         modifier = modifier
             // Held off the edge rather than made narrower: the point is to leave the outermost
@@ -182,6 +205,14 @@ fun EdgeTouchZone(
                         .height((band.heightPx / density).dp)
                 }
             )
+            .semantics {
+                contentDescription = stripName
+                stateDescription = state.letter ?: ""
+                customActions = listOf(
+                    CustomAccessibilityAction(prevLabel) { step(-1); true },
+                    CustomAccessibilityAction(nextLabel) { step(1); true },
+                )
+            }
             .pointerInput(letters, band, hapticFeedback, fromLeft, bandOnly, followPastEnds, releaseToLaunch) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)

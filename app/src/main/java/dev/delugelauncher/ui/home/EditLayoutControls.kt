@@ -71,7 +71,7 @@ private val STEPPER_TRAILING_GAP = 4.dp
 val EDIT_CONTROL_END_INSET = STEPPER_ROW_INSET + STEPPER_TRAILING_GAP
 
 /** Touch target of an edit-mode control, shared for the same reason as [EDIT_CONTROL_END_INSET]. */
-val EDIT_CONTROL_SIZE = 36.dp
+val EDIT_CONTROL_SIZE = 48.dp
 
 /**
  * One adjustable value in edit mode: a label, the value, and a pair of steppers.

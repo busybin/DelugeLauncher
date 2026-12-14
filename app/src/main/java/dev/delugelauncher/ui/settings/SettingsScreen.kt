@@ -177,6 +177,8 @@ import dev.delugelauncher.R
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import dev.delugelauncher.ui.common.AbsoluteCenterLeft
+import dev.delugelauncher.ui.common.AbsoluteCenterRight
 import dev.delugelauncher.ui.theme.SHADOW_STRENGTH_RANGE
 
 class AzStripSettings(
@@ -1831,7 +1833,7 @@ fun SettingsScreen(model: SettingsScreenModel) {
             if (edgeSide == EdgeSide.LEFT || edgeSide == EdgeSide.BOTH) {
                 Box(
                     Modifier
-                        .align(Alignment.CenterStart)
+                        .align(AbsoluteCenterLeft)
                         .width(edgeZoneWidthDp.dp)
                         .fillMaxHeight()
                         .background(stripe),
@@ -1840,7 +1842,7 @@ fun SettingsScreen(model: SettingsScreenModel) {
             if (edgeSide == EdgeSide.RIGHT || edgeSide == EdgeSide.BOTH) {
                 Box(
                     Modifier
-                        .align(Alignment.CenterEnd)
+                        .align(AbsoluteCenterRight)
                         .width(edgeZoneWidthDp.dp)
                         .fillMaxHeight()
                         .background(stripe),

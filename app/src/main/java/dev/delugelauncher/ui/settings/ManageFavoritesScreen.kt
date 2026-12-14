@@ -160,7 +160,7 @@ fun ManageFavoritesScreen(
                                 modifier = Modifier
                                     .weight(1f)
                                     .combinedClickable(
-                                        onClick = {},
+                                        onClick = { menuOpen = true },
                                         onLongClick = { menuOpen = true },
                                     ),
                             ) {

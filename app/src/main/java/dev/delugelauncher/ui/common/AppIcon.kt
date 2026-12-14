@@ -418,7 +418,13 @@ val LocalIconConfig = staticCompositionLocalOf {
  *   change without throwing the icon cache away.
  */
 @Composable
-fun AppIcon(app: AppInfo, sizeDp: Int, modifier: Modifier = Modifier, desaturate: Boolean = false) {
+fun AppIcon(
+    app: AppInfo,
+    sizeDp: Int,
+    modifier: Modifier = Modifier,
+    desaturate: Boolean = false,
+    describe: Boolean = false,
+) {
     val context = LocalContext.current
     val delugeApp = context.applicationContext as DelugeApp
     val config = LocalIconConfig.current
@@ -498,7 +504,7 @@ fun AppIcon(app: AppInfo, sizeDp: Int, modifier: Modifier = Modifier, desaturate
         if (drawn != null) {
             Image(
                 bitmap = drawn,
-                contentDescription = app.label,
+                contentDescription = if (describe) app.label else null,
                 modifier = Modifier.size(sizeDp.dp),
                 colorFilter = if (desaturate) GrayscaleFilter else null,
             )
@@ -523,10 +529,11 @@ private fun ScreenshotTile(name: String, sizeDp: Int, modifier: Modifier = Modif
             ),
         contentAlignment = Alignment.Center,
     ) {
+        val fontScale = LocalDensity.current.fontScale
         Text(
             text = name.firstOrNull()?.uppercase() ?: "",
             color = Color.White.copy(alpha = 0.95f),
-            fontSize = (sizeDp * 0.42f).sp,
+            fontSize = (sizeDp * 0.42f / fontScale).sp,
             fontWeight = FontWeight.SemiBold,
         )
     }
@@ -562,6 +569,7 @@ private fun notificationBadgeCount(app: AppInfo): Int {
 @Composable
 private fun NotificationBadge(count: Int, iconSizeDp: Int, modifier: Modifier = Modifier) {
     val diameter = (iconSizeDp * 0.42f).dp.coerceIn(14.dp, 22.dp)
+    val fontScale = LocalDensity.current.fontScale
     Box(
         modifier = modifier
             .size(diameter)
@@ -571,8 +579,8 @@ private fun NotificationBadge(count: Int, iconSizeDp: Int, modifier: Modifier = 
         Text(
             text = if (count > 9) "9+" else count.toString(),
             color = MaterialTheme.colorScheme.onPrimary,
-            fontSize = (diameter.value * 0.55f).sp,
-            lineHeight = (diameter.value * 0.55f).sp,
+            fontSize = (diameter.value * 0.55f / fontScale).sp,
+            lineHeight = (diameter.value * 0.55f / fontScale).sp,
             maxLines = 1,
         )
     }

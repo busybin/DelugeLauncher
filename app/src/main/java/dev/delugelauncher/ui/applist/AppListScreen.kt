@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.delugelauncher.ui.applist
 
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalResources
+import dev.delugelauncher.ui.common.AbsoluteTopRight
+import dev.delugelauncher.ui.common.AbsoluteTopLeft
+import dev.delugelauncher.ui.common.AbsoluteCenterRight
+import dev.delugelauncher.ui.common.AbsoluteCenterLeft
 import dev.delugelauncher.ui.common.topBarInsets
 import dev.delugelauncher.ui.common.DelugeIcons
 import dev.delugelauncher.ui.focus.FocusMenuItem
@@ -148,6 +153,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.delugelauncher.data.AppInfo
@@ -167,6 +173,7 @@ import dev.delugelauncher.data.PRIVATE_SPACE_UNLOCKED_CLASS
 import dev.delugelauncher.data.HomeAlignment
 import dev.delugelauncher.data.IconSide
 import dev.delugelauncher.data.ShortcutSwipe
+import dev.delugelauncher.ui.common.physicalStartEnd
 import dev.delugelauncher.ui.common.AppIcon
 import dev.delugelauncher.ui.common.AppShortcutMenu
 import dev.delugelauncher.ui.common.FreezeActions
@@ -1600,17 +1607,22 @@ fun AppListScreen(
                 } else {
                     0.dp
                 }
+                val (insetStart, insetEnd) = physicalStartEnd(
+                    LocalLayoutDirection.current == LayoutDirection.Rtl,
+                    if (azStripSide == AzStripSide.LEFT || azStripSide == AzStripSide.BOTH) {
+                        stripInset
+                    } else {
+                        0.dp
+                    },
+                    if (azStripSide == AzStripSide.RIGHT || azStripSide == AzStripSide.BOTH) {
+                        stripInset
+                    } else {
+                        0.dp
+                    },
+                )
                 PaddingValues(
-                    start = if (azStripSide == AzStripSide.LEFT || azStripSide == AzStripSide.BOTH) {
-                        stripInset
-                    } else {
-                        0.dp
-                    },
-                    end = if (azStripSide == AzStripSide.RIGHT || azStripSide == AzStripSide.BOTH) {
-                        stripInset
-                    } else {
-                        0.dp
-                    },
+                    start = insetStart,
+                    end = insetEnd,
                     top = top,
                     bottom = when {
                         searching -> SEARCH_EDGE_PADDING
@@ -1919,7 +1931,7 @@ fun AppListScreen(
                     rippleParams = rippleParams,
                     contentColor = contentColor,
                     modifier = Modifier.align(
-                        if (stripSide == EdgeSide.LEFT) Alignment.CenterStart else Alignment.CenterEnd
+                        if (stripSide == EdgeSide.LEFT) AbsoluteCenterLeft else AbsoluteCenterRight
                     ),
                 )
             }
@@ -2104,7 +2116,7 @@ fun AppListScreen(
                     else -> RoundedCornerShape(22.dp)
                 },
                 modifier = Modifier
-                    .align(if (activeSide == EdgeSide.LEFT) Alignment.TopStart else Alignment.TopEnd)
+                    .align(if (activeSide == EdgeSide.LEFT) AbsoluteTopLeft else AbsoluteTopRight)
                     .offset {
                         val x = insetPx + pullPx()
                         IntOffset(
@@ -2118,8 +2130,9 @@ fun AppListScreen(
                     Text(
                         scrubLetter.toString(),
                         color = Color.White,
-                        fontSize = 30.sp,
+                        fontSize = (30f / LocalDensity.current.fontScale).sp,
                         fontWeight = FontWeight.Bold,
+                        maxLines = 1,
                     )
                 }
             }

@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.delugelauncher.ui.settings
 
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.foundation.layout.heightIn
 import dev.delugelauncher.ui.common.DelugeIcons
 
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -40,6 +44,9 @@ import kotlin.math.roundToInt
 
 val REORDER_ROW_HEIGHT = 60.dp
 
+private fun List<String>.moved(from: Int, to: Int): List<String> =
+    toMutableList().apply { add(to, removeAt(from)) }
+
 internal data class DragStep(val order: List<String>, val index: Int, val offsetPx: Float)
 
 internal fun dragStep(order: List<String>, from: Int, offsetPx: Float, rowPx: Float): DragStep {
@@ -60,6 +67,8 @@ fun ReorderableRows(
 ) {
     val view = LocalView.current
     val rowPx = with(LocalDensity.current) { REORDER_ROW_HEIGHT.toPx() }
+    val moveUpLabel = stringResource(R.string.widget_move_up)
+    val moveDownLabel = stringResource(R.string.widget_move_down)
 
     var order by remember(keys) { mutableStateOf(keys) }
     var draggingIndex by remember { mutableIntStateOf(-1) }
@@ -96,7 +105,7 @@ fun ReorderableRows(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(REORDER_ROW_HEIGHT)
+                        .heightIn(min = REORDER_ROW_HEIGHT)
                         .zIndex(if (draggingIndex == index) 1f else 0f)
                         .graphicsLayer {
                             if (draggingIndex == index) {
@@ -110,6 +119,24 @@ fun ReorderableRows(
                     Row(
                         modifier = Modifier
                             .weight(1f)
+                            .semantics {
+                                customActions = listOfNotNull(
+                                    if (index > 0) {
+                                        CustomAccessibilityAction(moveUpLabel) {
+                                            onReorder(order.moved(index, index - 1)); true
+                                        }
+                                    } else {
+                                        null
+                                    },
+                                    if (index < order.lastIndex) {
+                                        CustomAccessibilityAction(moveDownLabel) {
+                                            onReorder(order.moved(index, index + 1)); true
+                                        }
+                                    } else {
+                                        null
+                                    },
+                                )
+                            }
                             .pointerInput(key) {
                                 detectDragGesturesAfterLongPress(
                                     onDragStart = { start(key) },
@@ -129,7 +156,7 @@ fun ReorderableRows(
                         tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                         modifier = Modifier
                             .padding(start = 8.dp)
-                            .size(40.dp)
+                            .size(48.dp)
                             .pointerInput(key) {
                                 detectDragGestures(
                                     onDragStart = { start(key) },

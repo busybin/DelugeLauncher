@@ -167,15 +167,15 @@ class HomeScreenReorderTest {
         compose.waitForIdle()
 
         // Second favorite's handle. One injected batch: the framework ends a gesture whose
-        // pointer leaves the grabbed node, which a real finger is not bound by.
-        compose.onAllNodesWithContentDescription(handleDesc, useUnmergedTree = true)[1]
-            .performTouchInput {
-                down(center)
-                moveBy(Offset(0f, 40f))
-                moveBy(Offset(0f, 40f))
-                moveBy(Offset(0f, 40f))
-                up()
-            }
+        val handle = compose.onAllNodesWithContentDescription(handleDesc, useUnmergedTree = true)[1]
+        val handlePx = handle.fetchSemanticsNode().boundsInRoot.height
+        handle.performTouchInput {
+            down(center)
+            moveBy(Offset(0f, handlePx * 0.5f))
+            moveBy(Offset(0f, handlePx * 0.5f))
+            moveBy(Offset(0f, handlePx * 0.5f))
+            up()
+        }
         compose.waitForIdle()
 
         assertEquals("commits=$commits", 1, commits.size)

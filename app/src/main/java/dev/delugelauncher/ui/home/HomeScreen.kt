@@ -38,6 +38,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -137,6 +138,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.unit.sp
@@ -167,6 +169,8 @@ import dev.delugelauncher.media.NowPlayingBus
 import dev.delugelauncher.media.NowPlayingWidget
 import dev.delugelauncher.service.HapticUtil
 import androidx.compose.runtime.CompositionLocalProvider
+import dev.delugelauncher.ui.common.AbsoluteCenterRight
+import dev.delugelauncher.ui.common.physicalStartEnd
 import dev.delugelauncher.ui.common.AppIcon
 import dev.delugelauncher.ui.common.swipeForShortcuts
 import dev.delugelauncher.ui.common.AppShortcutMenu
@@ -803,12 +807,14 @@ fun HomeScreen(
     // closest to the edge decides how much the whole column still has to move.
     val stripExtraDp = (STRIP_LETTER_REACH_DP -
         minOf((sidePaddingDp - 8).coerceAtLeast(0), widgetSidePaddingDp)).coerceAtLeast(0f).dp
-    val stripInsetStartDp = if (
+    val stripInsetLeftDp = if (
         visibleStripSide == AzStripSide.LEFT || visibleStripSide == AzStripSide.BOTH
     ) stripExtraDp else 0.dp
-    val stripInsetEndDp = if (
+    val stripInsetRightDp = if (
         visibleStripSide == AzStripSide.RIGHT || visibleStripSide == AzStripSide.BOTH
     ) stripExtraDp else 0.dp
+    val (stripInsetStartDp, stripInsetEndDp) =
+        physicalStartEnd(LocalLayoutDirection.current == LayoutDirection.Rtl, stripInsetLeftDp, stripInsetRightDp)
     // The button's placement frame and the spot it should be at: the stored value once
     // there is one, otherwise the default. Computed, never stored, so a fresh install and
     // a rotation both land somewhere sane.
@@ -2049,6 +2055,7 @@ private fun FavoriteRow(
                 app = app,
                 sizeDp = iconSizeDp,
                 desaturate = greyscale,
+                describe = !showLabels,
                 modifier = Modifier
                     .pressPop(interaction)
                     .then(if (dimmed) Modifier.graphicsLayer { alpha = 0.5f } else Modifier),
@@ -2155,7 +2162,7 @@ private fun FavoriteRow(
         if (dragHandle != null) {
             DragHandle(
                 contentColor,
-                Modifier.align(Alignment.CenterEnd).padding(end = handleInsetDp).then(dragHandle),
+                Modifier.align(AbsoluteCenterRight).absolutePadding(right = handleInsetDp).then(dragHandle),
             )
         }
 
@@ -2559,7 +2566,7 @@ private fun FolderRow(
             if (dragHandle != null) {
                 DragHandle(
                 contentColor,
-                Modifier.align(Alignment.CenterEnd).padding(end = handleInsetDp).then(dragHandle),
+                Modifier.align(AbsoluteCenterRight).absolutePadding(right = handleInsetDp).then(dragHandle),
             )
             }
 
@@ -3018,8 +3025,8 @@ private fun NowPlayingBlock(
             DragHandle(
                 contentColor = contentColor,
                 modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .padding(end = EDIT_CONTROL_END_INSET)
+                    .align(AbsoluteCenterRight)
+                    .absolutePadding(right = EDIT_CONTROL_END_INSET)
                     .then(dragHandle),
             )
         }

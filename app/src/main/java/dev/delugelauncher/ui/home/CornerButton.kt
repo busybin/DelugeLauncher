@@ -97,6 +97,7 @@ internal fun CornerButton(
     val view = LocalView.current
     val appListLabel = stringResource(R.string.settings_section_app_list)
     val density = LocalDensity.current
+    val fontScale = density.fontScale
     val scope = rememberCoroutineScope()
 
     // The disc's own position while a finger is planting it. Adopted from the store only
@@ -277,7 +278,7 @@ internal fun CornerButton(
                 Text(
                     "D",
                     color = MaterialTheme.colorScheme.onPrimary,
-                    fontSize = 35.sp,
+                    fontSize = (35f / fontScale).sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.graphicsLayer {
                         if (pullMag > 0.05f) rotationZ = -pullAngleDeg

@@ -4,6 +4,7 @@ package dev.delugelauncher.ui.applist
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -29,6 +30,8 @@ import androidx.compose.ui.unit.sp
 import dev.delugelauncher.data.EdgeSide
 import dev.delugelauncher.data.RippleParams
 import dev.delugelauncher.data.ScrubStyle
+import dev.delugelauncher.ui.common.AbsoluteTopLeft
+import dev.delugelauncher.ui.common.AbsoluteTopRight
 import kotlinx.coroutines.flow.first
 import kotlin.math.abs
 import kotlin.math.exp
@@ -235,12 +238,10 @@ fun EdgeScrubber(
                 centerY - spacingPx / 2f < coveredPx.endInclusive
             Box(
                 modifier = Modifier
-                    .align(if (side == EdgeSide.LEFT) Alignment.TopStart else Alignment.TopEnd)
+                    .align(if (side == EdgeSide.LEFT) AbsoluteTopLeft else AbsoluteTopRight)
                     .offset { IntOffset(0, (centerY - spacingPx / 2f).roundToInt()) }
                     .width(LETTER_CELL_WIDTH_DP.dp)
-                    // Fixed cell so an enlarged letter stays centred on its row
-                    // instead of pushing its own top edge down.
-                    .height((spacingPx / density).dp)
+                    .heightIn(min = (spacingPx / density).dp)
                     .graphicsLayer {
                         val outward: Float
                         val gain: Float
