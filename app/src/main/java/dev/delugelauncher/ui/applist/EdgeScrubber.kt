@@ -151,6 +151,7 @@ fun EdgeScrubber(
     reachScale: Float = 1f,
     /** How far a finger run off an end has pushed the column, read in the draw phase. */
     shiftPx: () -> Float = { 0f },
+    color: Color = Color.White,
     modifier: Modifier = Modifier,
 ) {
     if (letters.isEmpty()) return
@@ -280,7 +281,7 @@ fun EdgeScrubber(
                     // in the draw phase, and toggling Bold here re-laid-out every letter of
                     // the strip on each section change mid-scrub.
                     fontWeight = FontWeight.Normal,
-                    color = Color.White,
+                    color = color,
                 )
             }
         }

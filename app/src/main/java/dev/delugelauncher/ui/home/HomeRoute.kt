@@ -2239,6 +2239,7 @@ fun HomeRoute(
             band = band,
             style = settings.scrubStyle,
             ripple = settings.rippleParams,
+            contentColor = settings.contentColor,
             cornerBounds = cornerBounds,
             cornerButtonOnScreen = cornerButtonOnScreen,
             viewportWidthPx = viewportWidthPx,
@@ -2464,6 +2465,7 @@ private fun BoxScope.IdleStrips(
     band: ScrubBand,
     style: ScrubStyle,
     ripple: RippleParams,
+    contentColor: Color,
     cornerBounds: androidx.compose.ui.geometry.Rect?,
     cornerButtonOnScreen: Boolean,
     viewportWidthPx: Int,
@@ -2512,6 +2514,7 @@ private fun BoxScope.IdleStrips(
             side = side,
             style = style,
             ripple = ripple,
+            color = contentColor,
             modifier = Modifier.align(
                 if (side == EdgeSide.LEFT) Alignment.CenterStart else Alignment.CenterEnd
             ),

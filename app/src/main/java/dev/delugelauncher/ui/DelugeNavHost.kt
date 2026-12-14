@@ -2,6 +2,7 @@
 package dev.delugelauncher.ui
 
 import androidx.annotation.StringRes
+import android.app.Activity
 import android.app.Activity.RESULT_OK
 import android.Manifest
 import android.app.role.RoleManager
@@ -10,6 +11,7 @@ import android.os.Build
 import android.appwidget.AppWidgetManager
 import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
@@ -21,12 +23,15 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.runtime.Composable
@@ -39,16 +44,19 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import dev.delugelauncher.TypedKey
@@ -216,6 +224,19 @@ private const val UPDATE_PROMPT_INTERVAL_MS = 24L * 60L * 60L * 1000L
  * that an install or an uninstall still lands before the row is looked at.
  */
 private const val REFRESH_SETTLE_MS = 250L
+
+@Composable
+private fun StatusBarIconTint(contentColor: Color, onHome: Boolean) {
+    val systemDark = isSystemInDarkTheme()
+    val view = LocalView.current
+    SideEffect {
+        var ctx: Context? = view.context
+        while (ctx is ContextWrapper && ctx !is Activity) ctx = ctx.baseContext
+        val window = (ctx as? Activity)?.window ?: return@SideEffect
+        val darkIcons = if (onHome) contentColor.luminance() < 0.5f else !systemDark
+        WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = darkIcons
+    }
+}
 
 @Composable
 fun DelugeNavHost(
@@ -857,6 +878,7 @@ fun DelugeNavHost(
     // provider reads null and shows the dead page, and only a fresh read brings it back when
     // it unfreezes. The ids do not change either way, so nothing else would recompose them.
     val contentColor = rememberContentColor(textColorMode, textColorCustom)
+    StatusBarIconTint(contentColor, navController.currentDestination?.route == "home")
 
     val appsByKey = remember(allApps) { allApps.associateBy { it.key } }
     val appTags by app.prefs.appTags.collectAsState(initial = emptyMap())

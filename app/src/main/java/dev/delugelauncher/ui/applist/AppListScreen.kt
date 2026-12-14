@@ -1918,6 +1918,7 @@ fun AppListScreen(
                     scrubStyle = scrubStyle,
                     scrubReach = scrubReach,
                     rippleParams = rippleParams,
+                    contentColor = contentColor,
                     modifier = Modifier.align(
                         if (stripSide == EdgeSide.LEFT) Alignment.CenterStart else Alignment.CenterEnd
                     ),
@@ -2840,6 +2841,7 @@ private fun AlphabetSpyStrip(
     scrubStyle: ScrubStyle,
     scrubReach: Float,
     rippleParams: RippleParams,
+    contentColor: Color,
     modifier: Modifier = Modifier,
 ) {
     val scrubLetter = scrub.letter
@@ -2868,6 +2870,7 @@ private fun AlphabetSpyStrip(
         ripple = rippleParams,
         reachScale = scrubReach,
         shiftPx = shiftPx,
+        color = contentColor,
         modifier = modifier,
     )
 }
