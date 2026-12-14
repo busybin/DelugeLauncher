@@ -23,6 +23,7 @@ internal const val PREF_FOLDERS = "folders_json"
 internal const val PREF_FAVORITE_RULES = "favorite_rules_json"
 internal const val PREF_HIDDEN_APPS = "hidden_apps"
 internal const val PREF_FREQUENT_EXCLUDED = "frequent_excluded"
+internal const val PREF_FREQUENT_PINNED = "frequent_pinned"
 internal const val PREF_NAME_OVERRIDES = "name_overrides_json"
 internal const val PREF_ICON_OVERRIDES = "icon_overrides_json"
 
@@ -80,7 +81,7 @@ fun stripPrivateSpaceFromExport(name: String, value: Any, stripOtherProfiles: Bo
 
     return when (name) {
         PREF_FAVORITES -> (value as? String)?.let { stripNewlineList(it, isPrivate) } ?: value
-        PREF_HIDDEN_APPS, PREF_FREQUENT_EXCLUDED, PREF_LOCKED_APPS ->
+        PREF_HIDDEN_APPS, PREF_FREQUENT_EXCLUDED, PREF_FREQUENT_PINNED, PREF_LOCKED_APPS ->
             (value as? Set<*>)?.let { stripStringSet(it, isPrivate) } ?: value
         PREF_FOLDERS -> (value as? String)?.let { stripFoldersJson(it, isPrivate) } ?: value
         PREF_FAVORITE_RULES, PREF_SLEEP_RULES -> (value as? String)?.let { stripRulesJson(it, isPrivate) } ?: value

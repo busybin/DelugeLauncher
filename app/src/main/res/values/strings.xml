@@ -114,6 +114,7 @@
 
     <!-- App list -->
     <string name="applist_add_favorite">Add to favorites</string>
+    <string name="action_keep_on_home">Keep on home screen</string>
     <string name="applist_remove_favorite">Remove from favorites</string>
     <string name="applist_hide">Hide from list</string>
     <string name="applist_unhide">Show in list</string>

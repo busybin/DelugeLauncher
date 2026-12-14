@@ -120,6 +120,25 @@ enum class FavoritesSource { MANUAL, FREQUENT }
 /** Enough to be a shortlist, not so many that the section becomes the app list again. */
 val FREQUENT_RANGE = 3..12
 
+fun frequentHomeKeys(
+    pinnedInOrder: List<String>,
+    counts: Map<String, Int>,
+    excluded: Set<String>,
+    pinnedKeys: Set<String>,
+    eligibleKeys: Set<String>,
+    labels: Map<String, String>,
+    frequentCount: Int,
+): List<String> =
+    pinnedInOrder + counts.entries
+        .filter { it.value > 0 && it.key in eligibleKeys && it.key !in excluded && it.key !in pinnedKeys }
+        .sortedWith(
+            compareByDescending<Map.Entry<String, Int>> { it.value }
+                .thenBy { (labels[it.key] ?: it.key).lowercase(java.util.Locale.ROOT) }
+                .thenBy { it.key }
+        )
+        .take(frequentCount)
+        .map { it.key }
+
 /**
  * How far down the viewport a scrubbed letter may be parked.
  *
@@ -386,6 +405,7 @@ class Prefs(private val context: Context) {
     private object Keys {
         val HIDDEN_APPS = stringSetPreferencesKey(PREF_HIDDEN_APPS)
         val FREQUENT_EXCLUDED = stringSetPreferencesKey(PREF_FREQUENT_EXCLUDED)
+        val FREQUENT_PINNED = stringSetPreferencesKey(PREF_FREQUENT_PINNED)
         val FAVORITES = stringPreferencesKey(PREF_FAVORITES)
         val FOLDERS = stringPreferencesKey(PREF_FOLDERS)
         val FAVORITE_RULES = stringPreferencesKey(PREF_FAVORITE_RULES)
@@ -1681,6 +1701,9 @@ class Prefs(private val context: Context) {
     val frequentExcluded: Flow<Set<String>> =
         data.map { it[Keys.FREQUENT_EXCLUDED] ?: emptySet() }.distinctUntilChanged()
 
+    val frequentPinned: Flow<Set<String>> =
+        data.map { it[Keys.FREQUENT_PINNED] ?: emptySet() }.distinctUntilChanged()
+
     val favoritesSource: Flow<FavoritesSource> =
         data.map { prefs ->
             prefs[Keys.FAVORITES_SOURCE]
@@ -2457,6 +2480,9 @@ class Prefs(private val context: Context) {
             val excluded = pref[Keys.FREQUENT_EXCLUDED] ?: emptySet()
             if (componentKey in excluded) pref[Keys.FREQUENT_EXCLUDED] = excluded - componentKey
 
+            val pinned = pref[Keys.FREQUENT_PINNED] ?: emptySet()
+            if (componentKey in pinned) pref[Keys.FREQUENT_PINNED] = pinned - componentKey
+
             val locked = pref[Keys.LOCKED_APPS] ?: emptySet()
             if (componentKey in locked) pref[Keys.LOCKED_APPS] = locked - componentKey
 
@@ -2511,6 +2537,7 @@ class Prefs(private val context: Context) {
                 JSONObject()
             }
             val frequentExcluded = pref[Keys.FREQUENT_EXCLUDED] ?: emptySet()
+            val frequentPinnedStored = pref[Keys.FREQUENT_PINNED] ?: emptySet()
             val limitsRaw = pref[Keys.OPEN_LIMITS]
             val limitsOk = jsonObjectOk(limitsRaw)
             val dailyLimits = if (limitsOk) jsonToMap(limitsRaw) else emptyMap()
@@ -2541,7 +2568,7 @@ class Prefs(private val context: Context) {
                 Keys.SWIPE_DOWN_ACTION,
             )
             val stored = favorites + folders.flatMap { it.apps } + names.keys + icons.keys + hidden +
-                counts.keys + rules.flatMap { it.tokens } + tags.keys().asSequence().toList() + frequentExcluded +
+                counts.keys + rules.flatMap { it.tokens } + tags.keys().asSequence().toList() + frequentExcluded + frequentPinnedStored +
                 dailyLimits.keys + nicknames.keys + sleepRules.flatMap { it.tokens } +
                 slots.mapNotNull { pref[it] }
             val moves = EntryKeys.movedActivities(stored.toSet(), current)
@@ -2579,6 +2606,7 @@ class Prefs(private val context: Context) {
                 pref[Keys.APP_TAGS] = movedTags.toString()
             }
             pref[Keys.FREQUENT_EXCLUDED] = frequentExcluded.map(::moved).toSet()
+            pref[Keys.FREQUENT_PINNED] = frequentPinnedStored.map(::moved).toSet()
             if (limitsOk) pref[Keys.OPEN_LIMITS] = mapToJson(dailyLimits.toMutableMap().apply { follow() })
             if (nicknamesOk) {
                 pref[Keys.SEARCH_NICKNAMES] = mapToJson(nicknames.toMutableMap().apply { follow() })
@@ -3470,6 +3498,17 @@ class Prefs(private val context: Context) {
             val current = prefs[Keys.FREQUENT_EXCLUDED] ?: emptySet()
             prefs[Keys.FREQUENT_EXCLUDED] =
                 if (excluded) current + key else current - key
+        }
+    }
+
+    suspend fun setFrequentPinned(key: String, pinned: Boolean) {
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.FREQUENT_PINNED] ?: emptySet()
+            prefs[Keys.FREQUENT_PINNED] = if (pinned) current + key else current - key
+            if (pinned) {
+                val excluded = prefs[Keys.FREQUENT_EXCLUDED] ?: emptySet()
+                if (key in excluded) prefs[Keys.FREQUENT_EXCLUDED] = excluded - key
+            }
         }
     }
 

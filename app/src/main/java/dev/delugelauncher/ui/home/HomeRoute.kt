@@ -44,6 +44,7 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -134,6 +135,7 @@ import dev.delugelauncher.ui.common.LaunchOrigin
 import dev.delugelauncher.ui.common.LockCapabilityDialog
 import dev.delugelauncher.ui.common.PrivateSpaceProtectDialog
 import dev.delugelauncher.ui.common.rememberAppLockRequest
+import dev.delugelauncher.ui.common.UninstallGuard
 import dev.delugelauncher.ui.common.rememberUninstallGuard
 import dev.delugelauncher.ui.common.ScreenshotDisguise
 import dev.delugelauncher.ui.applist.buildAppListModel
@@ -237,6 +239,7 @@ fun HomeRoute(
     folders: List<Folder>,
     favoriteKeys: List<String>,
     hiddenApps: Set<String>,
+    frequentPinned: Set<String> = emptySet(),
     nameOverrides: Map<String, String>,
     widgetIds: List<Int>,
     widgetPosition: Int,
@@ -1762,6 +1765,12 @@ fun HomeRoute(
                 onUnfreezeAll = { runUnfreezeAll() },
                 onOpenFreezeList = { onNavigate("settings/freeze") },
                 favoritesReorderable = settings.favoritesSource == FavoritesSource.MANUAL,
+                onKeepFavorite = if (settings.favoritesSource == FavoritesSource.FREQUENT) {
+                    { appInfo: AppInfo -> scope.launch { app.prefs.setFrequentPinned(appInfo.key, true) } }
+                } else {
+                    null
+                },
+                keptFavorites = frequentPinned,
                 shortcutSwipe = settings.shortcutSwipe,
                 favorites = favorites,
                 hiddenApps = hiddenApps,
@@ -1808,7 +1817,11 @@ fun HomeRoute(
                 onRemoveFavorite = {
                     scope.launch {
                         if (settings.favoritesSource == FavoritesSource.FREQUENT) {
-                            app.prefs.setFrequentExcluded(it.key, excluded = true)
+                            if (it.key in frequentPinned) {
+                                app.prefs.setFrequentPinned(it.key, pinned = false)
+                            } else {
+                                app.prefs.setFrequentExcluded(it.key, excluded = true)
+                            }
                         } else {
                             app.prefs.removeFavorite(it.key)
                         }
@@ -2089,134 +2102,54 @@ fun HomeRoute(
                     }
                 },
         ) {
-            AppListScreen(
+            HomeAppListOverlay(
+                app = app,
+                scope = scope,
+                context = context,
+                settings = settings,
                 model = listModel,
+                searchModel = searchModel,
                 nameOverrides = nameOverrides,
-                englishName = { app.appRepository.englishLabel(it) },
                 pinyinSort = pinyinSort,
                 japaneseSort = japaneseSort,
-                isRenamed = { it.key in nameOverrides },
                 scrub = scrub,
-                iconSizeDp = settings.iconSizeDp,
-                labelSizeSp = settings.labelSizeSp,
                 band = band,
                 viewportHeightPx = viewportHeightPx,
-                visible = appListVisible,
-                favoriteKeys = remember(favoriteKeys) { favoriteKeys.toSet() },
-                onOpenFolder = { folder -> onNavigate("folder/" + android.net.Uri.encode(folder.id)) },
-                foldersOnHome = remember(favoriteKeys) {
-                    favoriteKeys.mapNotNull { folderIdFromToken(it) }.toSet()
-                },
-                onAddFolderToHome = { folder ->
-                    scope.launch { app.prefs.addFavorite(folderToken(folder.id)) }
-                },
-                onRemoveFolderFromHome = { folder ->
-                    scope.launch { app.prefs.removeFavorite(folderToken(folder.id)) }
-                },
-                onDeleteFolder = { folder ->
-                    scope.launch {
-                        folder.widgets.forEach { w ->
-                            if (w.id > 0) runCatching { app.widgetHost.deleteAppWidgetId(w.id) }
-                        }
-                        app.prefs.removeFavorite(folderToken(folder.id))
-                        app.prefs.deleteFolder(folder.id)
-                    }
-                },
+                appListVisible = appListVisible,
+                favoriteKeys = favoriteKeys,
+                frequentPinned = frequentPinned,
                 appsByKey = appsByKey,
-                onLaunch = { launchFromList(it) },
-                onSetFavorite = { appInfo, add ->
-                    scope.launch {
-                        if (add) app.prefs.addFavorite(appInfo.key) else app.prefs.removeFavorite(appInfo.key)
-                    }
-                },
-                onSetName = { appInfo, name -> scope.launch { app.prefs.setNameOverride(appInfo.key, name) } },
-                onChangeIcon = { appInfo ->
-                    closeAppList()
-                    onNavigate(iconPickerRoute(appInfo.key))
-                },
-                onAppInfo = { app.appRepository.openAppInfo(it) },
-                onUninstall = { closeAppList(); uninstallGuard.request(context, it) },
-                onUnpinShortcut = { appInfo -> closeAppList(); app.appRepository.unpin(appInfo) },
-                onHideApp = { appInfo, hide -> scope.launch { app.prefs.setHidden(appInfo.key, hide) } },
                 hiddenApps = hiddenApps,
-                onMoveToFolder = { appInfo -> closeAppList(); folderPickerFor = appInfo },
-                onOpenSettings = { closeAppList(); onNavigate("settings") },
-                onDismiss = { closeAppList() },
-                contentColor = settings.contentColor,
-                showAlphabet = settings.showAlphabet,
-                azStripSide = settings.azStripSide,
-                scrubStyle = settings.scrubStyle,
-                scrubBubbleShape = settings.scrubBubbleShape,
-                rippleParams = settings.rippleParams,
-                statusBarHidden = settings.hideStatusBarAppList,
-                searchModel = searchModel,
-                frozenLook = settings.frozenLook,
-                reduceMotion = settings.reduceMotion,
                 lockedApps = lockedApps,
-                onToggleLock = { entry -> toggleLock(entry) },
-                onAddToPrivateSpace = if (privateSpaceAddAvailable) {
-                    { entry -> startProtection(entry) }
-                } else {
-                    null
-                },
-                freezeActions = if (freezeUsable) freezeActions else null,
                 appTags = appTags,
                 allTags = allTags,
                 reservedTags = reservedTags,
-                onAddTags = { apps, tags ->
-                    // Replace, not merge: what is checked goes on and what is not comes off.
-                    // One edit for the whole batch, read fresh inside it: per-app writes
-                    // raced the auto-tagger's pass and the later commit won whole.
-                    scope.launch {
-                        val clean = tags.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
-                        val current = app.prefs.appTags.first()
-                        val next = HashMap(current)
-                        apps.forEach { a ->
-                            if (clean.isEmpty()) next.remove(a.key) else next[a.key] = clean
-                        }
-                        app.prefs.setAllAppTags(next)
-                    }
-                },
-                shortcutSwipe = settings.shortcutSwipe,
-                favoritesEditable = settings.favoritesSource == FavoritesSource.MANUAL,
-                showSettingsRow = settings.showSettingsRow,
+                freezeActions = freezeActions,
+                freezeUsable = freezeUsable,
+                privateSpaceAddAvailable = privateSpaceAddAvailable,
                 autoKeyboard = autoKeyboard,
                 searchFocusTick = searchFocusTick,
-                holdScrollSpeed = settings.holdScrollSpeed,
-                dimOthers = settings.dimOthersScrubbing,
-                markWorkApps = settings.markWorkApps,
                 disguiseNames = disguiseNames,
-                listTwoColumnPortrait = settings.listTwoColumnPortrait,
-                listTwoColumnLandscape = settings.listTwoColumnLandscape,
-                textShadow = settings.textShadow,
-                textShadowStrength = settings.textShadowStrength,
-                // Offered only where something can take it, or the row is a dead end.
-                webSearchFallback = settings.webSearchFallback && webSearchAvailable,
-                onWebSearch = { term ->
-                    val intent = Intent(Intent.ACTION_WEB_SEARCH)
-                        .putExtra(SearchManager.QUERY, term)
-                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    runCatching { context.startActivity(intent) }
-                    closeAppList()
-                },
+                webSearchAvailable = webSearchAvailable,
                 lastLetterToLine = lastLetterToLine,
-                searchEnabled = settings.appListSearch || forceSearch,
-                searchAtBottom = settings.appListSearchBottom,
+                forceSearch = forceSearch,
+                appListQuery = appListQuery,
+                appListState = appListState,
+                enterPullPx = openDistancePx - openAnim.value,
+                uninstallGuard = uninstallGuard,
+                onNavigate = onNavigate,
+                onLaunchApp = { launchFromList(it) },
+                onToggleLockEntry = { toggleLock(it) },
+                onStartProtection = { startProtection(it) },
+                onCloseAppList = { closeAppList() },
+                onPickFolderTarget = { folderPickerFor = it },
                 onSearchRequest = {
                     forceSearch = true
                     appListQuery = ""
                     searchFocusTick++
                 },
-                onCornerButtonPositioned = { appListSearchBounds = it },
-                sectionTopPercent = settings.sectionTopPercent,
-                listState = appListState,
-                // Distance still to travel, which is exactly what the collapse transform
-                // takes: the list arrives scaled down and faded, and grows into place.
-                enterPullPx = openDistancePx - openAnim.value,
-                query = appListQuery,
+                onSearchBounds = { appListSearchBounds = it },
                 onQueryChange = { appListQuery = it },
-                alignment = settings.appListAlignment,
-                iconSide = settings.iconSide,
             )
         }
 
@@ -2454,6 +2387,182 @@ private fun iconPickerRoute(key: String) = "iconpicker/" + Uri.encode(key)
  * both sides. Kept out of HomeRoute's own body — that function is already close to the JVM's
  * 64 KB method limit, and the strip's argument list is not worth the room.
  */
+@Composable
+private fun HomeAppListOverlay(
+    app: DelugeApp,
+    scope: CoroutineScope,
+    context: Context,
+    settings: HomeSettings,
+    model: AppListModel,
+    searchModel: AppListModel,
+    nameOverrides: Map<String, String>,
+    pinyinSort: Boolean,
+    japaneseSort: Boolean,
+    scrub: ScrubState,
+    band: ScrubBand,
+    viewportHeightPx: Int,
+    appListVisible: Boolean,
+    favoriteKeys: List<String>,
+    frequentPinned: Set<String>,
+    appsByKey: Map<String, AppInfo>,
+    hiddenApps: Set<String>,
+    lockedApps: Set<String>,
+    appTags: Map<String, Set<String>>,
+    allTags: List<String>,
+    reservedTags: Set<String>,
+    freezeActions: FreezeActions,
+    freezeUsable: Boolean,
+    privateSpaceAddAvailable: Boolean,
+    autoKeyboard: Boolean,
+    searchFocusTick: Int,
+    disguiseNames: Map<String, String>,
+    webSearchAvailable: Boolean,
+    lastLetterToLine: Boolean,
+    forceSearch: Boolean,
+    appListQuery: String,
+    appListState: LazyListState,
+    enterPullPx: Float,
+    uninstallGuard: UninstallGuard,
+    onNavigate: (String) -> Unit,
+    onLaunchApp: (AppInfo) -> Unit,
+    onToggleLockEntry: (AppInfo) -> Unit,
+    onStartProtection: (AppInfo) -> Unit,
+    onCloseAppList: () -> Unit,
+    onPickFolderTarget: (AppInfo) -> Unit,
+    onSearchRequest: () -> Unit,
+    onSearchBounds: (androidx.compose.ui.geometry.Rect?) -> Unit,
+    onQueryChange: (String) -> Unit,
+) {
+    AppListScreen(
+        model = model,
+        nameOverrides = nameOverrides,
+        englishName = { app.appRepository.englishLabel(it) },
+        pinyinSort = pinyinSort,
+        japaneseSort = japaneseSort,
+        isRenamed = { it.key in nameOverrides },
+        scrub = scrub,
+        iconSizeDp = settings.iconSizeDp,
+        labelSizeSp = settings.labelSizeSp,
+        band = band,
+        viewportHeightPx = viewportHeightPx,
+        visible = appListVisible,
+        favoriteKeys = remember(favoriteKeys, frequentPinned, settings.favoritesSource) {
+            if (settings.favoritesSource == FavoritesSource.FREQUENT) frequentPinned else favoriteKeys.toSet()
+        },
+        onOpenFolder = { folder -> onNavigate("folder/" + android.net.Uri.encode(folder.id)) },
+        foldersOnHome = remember(favoriteKeys) {
+            favoriteKeys.mapNotNull { folderIdFromToken(it) }.toSet()
+        },
+        onAddFolderToHome = { folder ->
+            scope.launch { app.prefs.addFavorite(folderToken(folder.id)) }
+        },
+        onRemoveFolderFromHome = { folder ->
+            scope.launch { app.prefs.removeFavorite(folderToken(folder.id)) }
+        },
+        onDeleteFolder = { folder ->
+            scope.launch {
+                folder.widgets.forEach { w ->
+                    if (w.id > 0) runCatching { app.widgetHost.deleteAppWidgetId(w.id) }
+                }
+                app.prefs.removeFavorite(folderToken(folder.id))
+                app.prefs.deleteFolder(folder.id)
+            }
+        },
+        appsByKey = appsByKey,
+        onLaunch = onLaunchApp,
+        onSetFavorite = { appInfo, add ->
+            scope.launch {
+                if (settings.favoritesSource == FavoritesSource.FREQUENT) {
+                    app.prefs.setFrequentPinned(appInfo.key, add)
+                } else if (add) {
+                    app.prefs.addFavorite(appInfo.key)
+                } else {
+                    app.prefs.removeFavorite(appInfo.key)
+                }
+            }
+        },
+        onSetName = { appInfo, name -> scope.launch { app.prefs.setNameOverride(appInfo.key, name) } },
+        onChangeIcon = { appInfo ->
+            onCloseAppList()
+            onNavigate(iconPickerRoute(appInfo.key))
+        },
+        onAppInfo = { app.appRepository.openAppInfo(it) },
+        onUninstall = { onCloseAppList(); uninstallGuard.request(context, it) },
+        onUnpinShortcut = { appInfo -> onCloseAppList(); app.appRepository.unpin(appInfo) },
+        onHideApp = { appInfo, hide -> scope.launch { app.prefs.setHidden(appInfo.key, hide) } },
+        hiddenApps = hiddenApps,
+        onMoveToFolder = { appInfo -> onCloseAppList(); onPickFolderTarget(appInfo) },
+        onOpenSettings = { onCloseAppList(); onNavigate("settings") },
+        onDismiss = { onCloseAppList() },
+        contentColor = settings.contentColor,
+        showAlphabet = settings.showAlphabet,
+        azStripSide = settings.azStripSide,
+        scrubStyle = settings.scrubStyle,
+        scrubBubbleShape = settings.scrubBubbleShape,
+        rippleParams = settings.rippleParams,
+        statusBarHidden = settings.hideStatusBarAppList,
+        searchModel = searchModel,
+        frozenLook = settings.frozenLook,
+        reduceMotion = settings.reduceMotion,
+        lockedApps = lockedApps,
+        onToggleLock = onToggleLockEntry,
+        onAddToPrivateSpace = if (privateSpaceAddAvailable) {
+            onStartProtection
+        } else {
+            null
+        },
+        freezeActions = if (freezeUsable) freezeActions else null,
+        appTags = appTags,
+        allTags = allTags,
+        reservedTags = reservedTags,
+        onAddTags = { apps, tags ->
+            scope.launch {
+                val clean = tags.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+                val current = app.prefs.appTags.first()
+                val next = HashMap(current)
+                apps.forEach { a ->
+                    if (clean.isEmpty()) next.remove(a.key) else next[a.key] = clean
+                }
+                app.prefs.setAllAppTags(next)
+            }
+        },
+        shortcutSwipe = settings.shortcutSwipe,
+        favoritesEditable = true,
+        showSettingsRow = settings.showSettingsRow,
+        autoKeyboard = autoKeyboard,
+        searchFocusTick = searchFocusTick,
+        holdScrollSpeed = settings.holdScrollSpeed,
+        dimOthers = settings.dimOthersScrubbing,
+        markWorkApps = settings.markWorkApps,
+        disguiseNames = disguiseNames,
+        listTwoColumnPortrait = settings.listTwoColumnPortrait,
+        listTwoColumnLandscape = settings.listTwoColumnLandscape,
+        textShadow = settings.textShadow,
+        textShadowStrength = settings.textShadowStrength,
+        webSearchFallback = settings.webSearchFallback && webSearchAvailable,
+        onWebSearch = { term ->
+            val intent = Intent(Intent.ACTION_WEB_SEARCH)
+                .putExtra(SearchManager.QUERY, term)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            runCatching { context.startActivity(intent) }
+            onCloseAppList()
+        },
+        lastLetterToLine = lastLetterToLine,
+        searchEnabled = settings.appListSearch || forceSearch,
+        searchAtBottom = settings.appListSearchBottom,
+        onSearchRequest = onSearchRequest,
+        onCornerButtonPositioned = onSearchBounds,
+        sectionTopPercent = settings.sectionTopPercent,
+        listState = appListState,
+        enterPullPx = enterPullPx,
+        query = appListQuery,
+        onQueryChange = onQueryChange,
+        alignment = settings.appListAlignment,
+        iconSide = settings.iconSide,
+    )
+}
+
+
 @Composable
 private fun BoxScope.IdleStrips(
     appListVisible: Boolean,

@@ -79,6 +79,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -263,6 +264,8 @@ fun HomeScreen(
     textShadowStrength: Int,
     /** False when the favorites are computed from usage, so there is no order to drag. */
     favoritesReorderable: Boolean,
+    onKeepFavorite: ((AppInfo) -> Unit)? = null,
+    keptFavorites: Set<String> = emptySet(),
     /** Whether a sideways swipe on a row offers its app's shortcuts. */
     shortcutSwipe: ShortcutSwipe,
     favorites: List<FavoriteEntry>,
@@ -1656,6 +1659,9 @@ fun HomeScreen(
                             isLocked = item.app.lockedBy(lockedApps),
                             onUnpin = { menuForKey = null; onUnpinShortcut(item.app) },
                             onRemove = { menuForKey = null; onRemoveFavorite(item.app) },
+                            onKeep = onKeepFavorite
+                                ?.takeIf { item.app.key !in keptFavorites }
+                                ?.let { keep -> { menuForKey = null; keep(item.app) } },
                             onHide = { menuForKey = null; onHideFavorite(item.app) },
                             onEditIconName = { menuForKey = null; renameDialogFor = item.app },
                             freezeActions = freezeActions,
@@ -1890,6 +1896,7 @@ private fun FavoriteRow(
     isLocked: Boolean,
     onUnpin: () -> Unit,
     onRemove: () -> Unit,
+    onKeep: (() -> Unit)? = null,
     onHide: () -> Unit,
     onEditIconName: () -> Unit,
     freezeActions: FreezeActions?,
@@ -2103,6 +2110,13 @@ private fun FavoriteRow(
                     text = { Text(stringResource(R.string.action_remove_shortcut)) },
                     leadingIcon = { Icon(DelugeIcons.LinkOff, contentDescription = null) },
                     onClick = onUnpin,
+                )
+            }
+            if (onKeep != null) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.action_keep_on_home)) },
+                    leadingIcon = { Icon(Icons.Filled.Star, contentDescription = null) },
+                    onClick = onKeep,
                 )
             }
             DropdownMenuItem(

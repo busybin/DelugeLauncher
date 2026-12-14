@@ -64,6 +64,7 @@ import dev.delugelauncher.BuildConfig
 import dev.delugelauncher.DelugeApp
 import android.widget.Toast
 import dev.delugelauncher.data.FreezeProtection
+import dev.delugelauncher.data.frequentHomeKeys
 import dev.delugelauncher.data.IconShape
 import dev.delugelauncher.data.TwoColumnLabels
 import dev.delugelauncher.data.IconPackRepository
@@ -630,6 +631,7 @@ fun DelugeNavHost(
     val networkUnrestricted by app.prefs.networkUnrestricted.collectAsState(initial = emptySet())
     val favoriteKeys by app.prefs.favorites.collectAsState(initial = emptyList())
     val frequentExcluded by app.prefs.frequentExcluded.collectAsState(initial = emptySet())
+    val frequentPinned by app.prefs.frequentPinned.collectAsState(initial = emptySet())
     val favoritesEverSet by app.prefs.favoritesEverSet.collectAsState(initial = true)
     val edgeZoneBandOnly by app.prefs.edgeZoneBandOnly.collectAsState(initial = false)
     val holdScroll by app.prefs.holdScroll.collectAsState(initial = false)
@@ -954,25 +956,29 @@ fun DelugeNavHost(
         if (favoritesSource == FavoritesSource.FREQUENT) launchCounts else emptyMap(),
         frequentCount,
         frequentExcluded,
+        frequentPinned,
     ) {
         if (favoritesSource == FavoritesSource.FREQUENT) {
-            launchCounts.asSequence()
-                .filter { it.value > 0 }
-                // Before take, so the next most-used app moves up into the slot rather than
-                // the row simply going missing.
-                .filter { it.key !in frequentExcluded }
-                .mapNotNull { (key, count) -> appsByKey[key]?.let { it to count } }
-                // Hidden or concealed rows must not surface here: hiding an app hides it
-                // everywhere, and a locked space's apps have no business on the home screen.
-                .filter { (app, _) -> app.key !in hiddenApps && !privateSpace.conceals(app.key) }
+            val eligible = appsByKey.values.filter {
+                it.key !in hiddenApps && !privateSpace.conceals(it.key)
+            }
+            val pinnedInOrder = frequentPinned.mapNotNull { appsByKey[it] }
+                .filter { it.key !in hiddenApps && !privateSpace.conceals(it.key) }
                 .sortedWith(
-                    compareByDescending<Pair<AppInfo, Int>> { it.second }
-                        .thenBy { it.first.label.lowercase(java.util.Locale.ROOT) }
-                        .thenBy { it.first.key }
+                    compareBy<AppInfo> { it.label.lowercase(java.util.Locale.ROOT) }
+                        .thenBy { it.key }
                 )
-                .take(frequentCount)
-                .map { FavoriteEntry.App(it.first) }
-                .toList()
+                .map { it.key }
+            frequentHomeKeys(
+                pinnedInOrder,
+                launchCounts,
+                frequentExcluded,
+                frequentPinned,
+                eligible.mapTo(mutableSetOf()) { it.key },
+                appsByKey.mapValues { it.value.label },
+                frequentCount,
+            ).mapNotNull { appsByKey[it] }
+                .map { FavoriteEntry.App(it) }
         } else {
             favoriteKeys.mapNotNull { token ->
                 if (token in hiddenApps) return@mapNotNull null
@@ -1522,6 +1528,7 @@ fun DelugeNavHost(
                 widgetActions = widgetActions,
                 widgetTick = widgetTick,
                 launchCounts = launchCounts,
+                frequentPinned = frequentPinned,
                 // Both flows start at a value that shows nothing, so the dialog can't flash
                 // before the stored answer arrives. A legacy install is stamped 0 and never
                 // qualifies.
