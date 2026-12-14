@@ -1113,12 +1113,13 @@ fun HomeScreen(
                 val doubleTap = onDoubleTapBackground
                 var lastTapMs = 0L
                 awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val down = awaitFirstDown()
                     var longPressed = false
                     var up: PointerInputChange? = null
                     while (true) {
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (change.isConsumed) break
                         if (!change.pressed) {
                             up = change
                             break
