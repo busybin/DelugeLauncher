@@ -2344,8 +2344,9 @@ private fun BoxScope.HomeEdgeZones(
     }
     // The same bottom slice HomeScreen reserves for quick-launch and swipe-up, so a
     // diagonal swipe starting in it is never claimed by the edge zone first.
+    val quickLaunchEnabled = settings.quickLaunchLeft != null || settings.quickLaunchRight != null
     val bottomKeepOutDp = with(LocalDensity.current) {
-        (LocalView.current.height * QUICK_LAUNCH_BOTTOM_FRACTION).toDp()
+        if (quickLaunchEnabled) (LocalView.current.height * QUICK_LAUNCH_BOTTOM_FRACTION).toDp() else 0.dp
     }
     sides.forEach { side ->
         EdgeTouchZone(

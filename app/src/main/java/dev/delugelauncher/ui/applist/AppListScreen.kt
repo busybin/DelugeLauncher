@@ -26,7 +26,7 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.layout.onSizeChanged
@@ -520,6 +520,8 @@ fun AppListScreen(
         val laid = displayModel.toCells(twoColumn)
         if (showSettingsRow) laid.withSettingsMark() else laid
     }
+    val placeholderRows = placeholderRowCount(cells.rows.size)
+    val settingsLazyIndex = cells.rows.size + placeholderRows
 
     // Where the list sits in the root, so a finger the strip reports in root pixels can be
     // turned into a row (#175). Published rather than recomposed per event: the strip asks
@@ -552,7 +554,7 @@ fun AppListScreen(
             settingsRowOn.value && isOverSettingsRow(
                 listState,
                 listOrigin,
-                rowsNow.value.size,
+                rowsNow.value.size + placeholderRowCount(rowsNow.value.size),
                 y,
                 settingsGapPxNow.value,
             )
@@ -673,17 +675,13 @@ fun AppListScreen(
         // Pushed past the last letter: whatever follows the alphabet, or the settings row when
         // nothing does. With neither, the list simply stays on the last letter.
         if (placement.atEnd) {
-            val tail = cells.alphabetEnd()
-            return@remember when {
-                // Past the settings mark there is nowhere further to go than the row itself.
-                cells.letters.lastOrNull() == SETTINGS_LETTER -> cells.rows.size
-                // The row shown outranks the tail: when a user tag owns the ⚙ cell the mark
-                // is skipped (AppListModel.withSettingsMark), and past-the-end must still
-                // land on Settings as it did when the duplicate mark won — not on the tail.
-                showSettingsRow -> cells.rows.size
-                tail < cells.rows.size -> tail
-                else -> -1
-            }
+            return@remember endPlacementRowIndex(
+                settingsMark = cells.letters.lastOrNull() == SETTINGS_LETTER,
+                showSettingsRow = showSettingsRow,
+                tail = cells.alphabetEnd(),
+                rowCount = cells.rows.size,
+                placeholderRows = placeholderRowCount(cells.rows.size),
+            )
         }
         val letter = placement.letter ?: return@remember -1
         // The cell the finger is on decides when cells can share a letter; the string
@@ -1016,7 +1014,8 @@ fun AppListScreen(
         if (!visible || scrubRowIndex < 0) return@LaunchedEffect
         // The next letter's header ends this section. Walking the rows to find it copied the
         // whole tail of the list on every one of the ~26 letter changes in a gesture.
-        val end = cells.letterIndex.firstOrNull { it.second > scrubRowIndex }?.second ?: cells.rows.size
+        val end = cells.letterIndex.firstOrNull { it.second + placeholderRows > scrubRowIndex }
+            ?.second?.plus(placeholderRows) ?: settingsLazyIndex
 
         // While the finger is down, scroll at once and measure nothing. The room-measure
         // below awaits two frames per letter change, and fast movement restarts this effect
@@ -1837,7 +1836,7 @@ fun AppListScreen(
                             // (#221) — lighting it anyway would promise a release that
                             // dismisses the list instead.
                             alpha = if (
-                                (scrubRowIndex == cells.rows.size && !scrub.onApps) ||
+                                (scrubRowIndex == settingsLazyIndex && !scrub.onApps) ||
                                     hoverKeyNow() == SETTINGS_HOVER_KEY
                             ) {
                                 1f
@@ -1953,23 +1952,29 @@ fun AppListScreen(
                     }
                 }
             }
+            var reported by remember { mutableStateOf<Rect?>(null) }
             FloatingActionButton(
                 onClick = { showTagPicker = true },
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(16.dp)
-                    .onGloballyPositioned { onCornerButtonPositioned(it.boundsInRoot()) },
+                    .onGloballyPositioned {
+                        val r = it.boundsInWindow()
+                        reported = r
+                        onCornerButtonPositioned(r)
+                    },
             ) {
                 Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.action_set_tag))
             }
             DisposableEffect(Unit) {
-                onDispose { onCornerButtonPositioned(null) }
+                onDispose { if (reported != null) onCornerButtonPositioned(null) }
             }
         }
 
         // The home screen's corner button turns into this in the list: the same bottom-right
         // reach, but its one job here is to put the cursor in the search field.
         if (!selecting) {
+            var reported by remember { mutableStateOf<Rect?>(null) }
             FloatingActionButton(
                 onClick = onSearchRequest,
                 modifier = Modifier
@@ -1977,7 +1982,11 @@ fun AppListScreen(
                     .padding(end = 16.dp, bottom = if (searchAtBottom) 88.dp else 16.dp)
                     // The edge strip runs over this corner of the screen; it is told where
                     // the button is so a tap here is the button's, not the strip's.
-                    .onGloballyPositioned { onCornerButtonPositioned(it.boundsInRoot()) },
+                    .onGloballyPositioned {
+                        val r = it.boundsInWindow()
+                        reported = r
+                        onCornerButtonPositioned(r)
+                    },
             ) {
                 Icon(
                     Icons.Filled.Search,
@@ -1985,7 +1994,7 @@ fun AppListScreen(
                 )
             }
             DisposableEffect(Unit) {
-                onDispose { onCornerButtonPositioned(null) }
+                onDispose { if (reported != null) onCornerButtonPositioned(null) }
             }
         }
 
@@ -2992,6 +3001,21 @@ private fun appKeyAt(
 }
 
 
+internal fun placeholderRowCount(rowCount: Int): Int = if (rowCount == 0) 1 else 0
+
+internal fun endPlacementRowIndex(
+    settingsMark: Boolean,
+    showSettingsRow: Boolean,
+    tail: Int,
+    rowCount: Int,
+    placeholderRows: Int,
+): Int = when {
+    settingsMark -> rowCount + placeholderRows
+    showSettingsRow -> rowCount + placeholderRows
+    tail < rowCount -> tail + placeholderRows
+    else -> -1
+}
+
 /**
  * Whether a point in root pixels is over the settings row, which is pinned after the last
  * row rather than living in the model, so it is the item one past the laid-out rows (#221).
@@ -2999,7 +3023,7 @@ private fun appKeyAt(
 private fun isOverSettingsRow(
     listState: LazyListState,
     origin: Offset,
-    rowCount: Int,
+    settingsIndex: Int,
     y: Float,
     gapPx: Float,
 ): Boolean {
@@ -3014,7 +3038,7 @@ private fun isOverSettingsRow(
     // either way. Its first gapPx is the spacer above the row, which is not the row for
     // this purpose (#221).
     val top = item.offset - info.viewportStartOffset
-    return item.index == rowCount && localY >= top + gapPx
+    return item.index == settingsIndex && localY >= top + gapPx
 }
 
 /**

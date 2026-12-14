@@ -186,7 +186,10 @@ fun EdgeTouchZone(
                     val down = awaitFirstDown(requireUnconsumed = false)
                     // Starting on the corner button: not ours, leave it alone so the tap
                     // reaches the button underneath instead of opening the list.
-                    if (currentExclusion?.contains(zoneOrigin + down.position) == true) {
+                    val downWindow = zoneCoordinates[0]?.takeIf { it.isAttached }
+                        ?.localToWindow(down.position)
+                        ?: (zoneOrigin + down.position)
+                    if (currentExclusion?.inflate(viewConfiguration.touchSlop)?.contains(downWindow) == true) {
                         return@awaitEachGesture
                     }
                     // The bottom strip belongs to the home screen's quick-launch and swipe-up
